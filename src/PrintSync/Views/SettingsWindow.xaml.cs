@@ -29,7 +29,22 @@ public partial class SettingsWindow : Window
     public bool? RunAtStartup { get; private set; }
     public HotkeySettings Hotkeys { get; private set; } = new();
 
+    public bool SelectionImmediateOnMouseUp { get; private set; }
+    public string ScreenCaptureMode { get; private set; } = "auto";
+    public int FixedMonitorIndex { get; private set; }
+    public bool CaptureMousepointer { get; private set; }
+    public string WindowCaptureMode { get; private set; } = "auto";
+    public bool WindowTransparentCorners { get; private set; }
+    public int WindowCornerRadiusPx { get; private set; }
+    public int WindowCropLeft { get; private set; }
+    public int WindowCropTop { get; private set; }
+    public int WindowCropRight { get; private set; }
+    public int WindowCropBottom { get; private set; }
+    public bool ShowWindowThumbnails { get; private set; } = true;
+    public List<WindowCaptureRule> WindowRules { get; private set; } = [];
+
     private readonly List<CaptureRecipe> _recipes = [];
+    private readonly List<WindowCaptureRule> _windowRules = [];
     private readonly StartupService _startup = new();
 
     private readonly string _httpTokenProtected;
@@ -95,6 +110,56 @@ public partial class SettingsWindow : Window
             _ => PrintScreenRegion
         };
         actionTarget.IsChecked = true;
+
+        // M11 capture settings
+        SelectionImmediateOnMouseUp = settings.SelectionImmediateOnMouseUp;
+        CaptureMousepointer = settings.CaptureMousepointer;
+        ScreenCaptureMode = AppSettings.NormalizeScreenCaptureMode(settings.ScreenCaptureMode);
+        WindowCaptureMode = AppSettings.NormalizeWindowCaptureMode(settings.WindowCaptureMode);
+        WindowTransparentCorners = settings.WindowTransparentCorners;
+        WindowCornerRadiusPx = settings.WindowCornerRadiusPx;
+        WindowCropLeft = settings.WindowCropLeft;
+        WindowCropTop = settings.WindowCropTop;
+        WindowCropRight = settings.WindowCropRight;
+        WindowCropBottom = settings.WindowCropBottom;
+        ShowWindowThumbnails = settings.ShowWindowThumbnails;
+        FixedMonitorIndex = Math.Max(0, settings.FixedMonitorIndex);
+
+        CaptureCursorToggle.IsChecked = CaptureMousepointer;
+        SelectionImmediateToggle.IsChecked = SelectionImmediateOnMouseUp;
+        ShowThumbnailsToggle.IsChecked = ShowWindowThumbnails;
+        WindowTransparentCornersToggle.IsChecked = WindowTransparentCorners;
+        CornerRadiusBox.Text = WindowCornerRadiusPx.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        WinCropLeftBox.Text = WindowCropLeft.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        WinCropTopBox.Text = WindowCropTop.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        WinCropRightBox.Text = WindowCropRight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        WinCropBottomBox.Text = WindowCropBottom.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        (ScreenCaptureMode == "fixed" ? ScreenModeFixed : ScreenModeAuto).IsChecked = true;
+
+        WindowModeBox.SelectedIndex = WindowCaptureMode switch
+        {
+            "screen" => 1,
+            "printwindow" => 2,
+            _ => 0
+        };
+        WinModeAuto.Content = Localizer.Instance.Get("WindowMode_Auto");
+        WinModeScreen.Content = Localizer.Instance.Get("WindowMode_Screen");
+        WinModePrint.Content = Localizer.Instance.Get("WindowMode_PrintWindow");
+
+        try
+        {
+            var monitors = Monitors.GetMonitors();
+            FixedMonitorBox.ItemsSource = monitors.Select(m => m.DisplayName).ToList();
+            FixedMonitorBox.SelectedIndex = monitors.Count > 0 ? Math.Clamp(FixedMonitorIndex, 0, monitors.Count - 1) : 0;
+        }
+        catch
+        {
+            FixedMonitorBox.ItemsSource = new[] { "Monitor 1" };
+            FixedMonitorBox.SelectedIndex = 0;
+        }
+
+        _windowRules.AddRange(PrintSync.Services.Capture.WindowCaptureRules.NormalizeList(settings.WindowCaptureRules));
+        RefreshWindowRulesList();
 
         (ExportFormat switch
         {
@@ -197,6 +262,7 @@ public partial class SettingsWindow : Window
         HotkeyFullscreenBox.Text = "Alt+Ctrl+Enter";
         HotkeyWindowBox.Text = "Alt+PrintScreen";
         HotkeyLastRegionBox.Text = "Shift+PrintScreen";
+        CaptureCursorToggle.IsChecked = true; // Greenshot's CaptureMousepointer=True habit
         UpdateHotkeyWarning();
     }
 
@@ -346,7 +412,59 @@ public partial class SettingsWindow : Window
             }
         }.Normalize();
 
+        SelectionImmediateOnMouseUp = SelectionImmediateToggle.IsChecked == true;
+        CaptureMousepointer = CaptureCursorToggle.IsChecked == true;
+        ShowWindowThumbnails = ShowThumbnailsToggle.IsChecked == true;
+        ScreenCaptureMode = ScreenModeFixed.IsChecked == true ? "fixed" : "auto";
+        FixedMonitorIndex = FixedMonitorBox.SelectedIndex >= 0 ? FixedMonitorBox.SelectedIndex : 0;
+        WindowCaptureMode = WindowModeBox.SelectedIndex switch { 1 => "screen", 2 => "printwindow", _ => "auto" };
+        WindowTransparentCorners = WindowTransparentCornersToggle.IsChecked == true;
+        WindowCornerRadiusPx = ParseIntClamped(CornerRadiusBox.Text, WindowCornerRadiusPx, 0, 200);
+        WindowCropLeft = ParseIntClamped(WinCropLeftBox.Text, WindowCropLeft, 0, 500);
+        WindowCropTop = ParseIntClamped(WinCropTopBox.Text, WindowCropTop, 0, 500);
+        WindowCropRight = ParseIntClamped(WinCropRightBox.Text, WindowCropRight, 0, 500);
+        WindowCropBottom = ParseIntClamped(WinCropBottomBox.Text, WindowCropBottom, 0, 500);
+        WindowRules = PrintSync.Services.Capture.WindowCaptureRules.NormalizeList(_windowRules);
+
         DialogResult = true;
+    }
+
+    private static int ParseIntClamped(string text, int fallback, int min, int max) =>
+        int.TryParse(text.Trim(), out int value) ? Math.Clamp(value, min, max) : Math.Clamp(fallback, min, max);
+
+    private void RefreshWindowRulesList()
+    {
+        if (WindowRulesList is null) return;
+        WindowRulesList.Items.Clear();
+        foreach (var rule in _windowRules)
+            WindowRulesList.Items.Add($"{rule.ProcessName}  →  {rule.ModeOverride}");
+    }
+
+    private void AddWindowRule_Click(object sender, RoutedEventArgs e)
+    {
+        string name = PrintSync.Services.Capture.WindowCaptureRules.StripExeExtension(RuleProcessBox.Text);
+        if (name.Length == 0) return;
+
+        string mode = RuleModeBox.SelectedItem is ComboBoxItem { Tag: string tag }
+            ? PrintSync.Services.Capture.WindowCaptureRules.NormalizeModeOverride(tag)
+            : PrintSync.Services.Capture.WindowCaptureRules.ModeAuto;
+
+        var candidate = new WindowCaptureRule { ProcessName = name, ModeOverride = mode };
+        _windowRules.RemoveAll(r => r.ProcessName.Equals(candidate.ProcessName, StringComparison.OrdinalIgnoreCase));
+        if (_windowRules.Count >= 64) _windowRules.RemoveAt(0);
+        _windowRules.Add(candidate);
+        RuleProcessBox.Text = "";
+        RefreshWindowRulesList();
+    }
+
+    private void RemoveWindowRule_Click(object sender, RoutedEventArgs e)
+    {
+        int idx = WindowRulesList.SelectedIndex;
+        if (idx >= 0 && idx < _windowRules.Count)
+        {
+            _windowRules.RemoveAt(idx);
+            RefreshWindowRulesList();
+        }
     }
 
     /// <summary>Copies the edited values into the live settings object (secrets are re-protected with DPAPI).</summary>
@@ -364,6 +482,18 @@ public partial class SettingsWindow : Window
         settings.MaxHistory = MaxHistory;
         settings.GifDurationSeconds = GifDurationSeconds;
         settings.Recipes = Recipes.Select(r => r.Clone()).ToList();
+        settings.SelectionImmediateOnMouseUp = SelectionImmediateOnMouseUp;
+        settings.ScreenCaptureMode = AppSettings.NormalizeScreenCaptureMode(ScreenCaptureMode);
+        settings.FixedMonitorIndex = Math.Max(0, FixedMonitorIndex);
+        settings.CaptureMousepointer = CaptureMousepointer;
+        settings.WindowCaptureMode = AppSettings.NormalizeWindowCaptureMode(WindowCaptureMode);
+        settings.WindowTransparentCorners = WindowTransparentCorners;
+        settings.WindowCornerRadiusPx = Math.Clamp(WindowCornerRadiusPx, 0, 200);
+        settings.WindowCropLeft = Math.Clamp(WindowCropLeft, 0, 500);
+        settings.WindowCropTop = Math.Clamp(WindowCropTop, 0, 500);
+        settings.WindowCropRight = Math.Clamp(WindowCropRight, 0, 500);
+        settings.WindowCropBottom = Math.Clamp(WindowCropBottom, 0, 500);
+        settings.WindowCaptureRules = PrintSync.Services.Capture.WindowCaptureRules.NormalizeList(WindowRules);
 
         settings.HttpUploadUrl = HttpUrlBox.Text.Trim();
         settings.HttpFieldName = string.IsNullOrWhiteSpace(HttpFieldBox.Text) ? "file" : HttpFieldBox.Text.Trim();

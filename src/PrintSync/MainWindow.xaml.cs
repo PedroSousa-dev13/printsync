@@ -96,7 +96,19 @@ public partial class MainWindow : Window
             getDelay: () => _settings.DelaySeconds,
             setDelay: SetDelay,
             openSettings: OpenSettings,
-            exit: ExitApp);
+            exit: ExitApp,
+            lastRegion: () => _ = StartLastRegionCaptureAsync(),
+            activeWindow: () => _ = StartActiveWindowCaptureAsync(),
+            clipboardImage: () => _ = CaptureClipboardImageAsync(),
+            openImageFile: OpenImageFileFromDialog,
+            capturePreset: (preset, monitorIndex) => _ = StartScreenPresetCaptureAsync(preset, monitorIndex),
+            getCaptureCursor: () => _settings.CaptureMousepointer,
+            setCaptureCursor: enabled =>
+            {
+                _settings.CaptureMousepointer = enabled;
+                SaveSettings();
+            },
+            getShowThumbnails: () => _settings.ShowWindowThumbnails);
 
         UpdateDelayUi();
         Loc.LanguageChanged += (_, _) =>
@@ -139,14 +151,26 @@ public partial class MainWindow : Window
     {
         try
         {
-            using Bitmap bmp = new(path);
-            SetCapture(bmp, "Opened", Path.GetFileName(path));
+            using Bitmap bmp = ScreenCapture.LoadBitmapAnyFormat(path);
+            SetCapture(bmp, Loc.Get("Mode_Opened"), Path.GetFileName(path));
             ShowMain();
         }
         catch (Exception ex)
         {
+            AppLog.Error($"Failed to open image '{path}'", ex);
             StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
         }
+    }
+
+    private void OpenImageFileFromDialog()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Filter = Loc.Get("Dialog_OpenImageFilter"),
+            Title = Loc.Get("Tray_OpenImageFile")
+        };
+        if (dialog.ShowDialog() == true)
+            OpenExternalImage(dialog.FileName);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -615,7 +639,27 @@ public partial class MainWindow : Window
 
     private async void RegionCapture_Click(object sender, RoutedEventArgs e) => await StartRegionCaptureAsync();
 
-    private async void FullscreenCapture_Click(object sender, RoutedEventArgs e) => await StartFullscreenCaptureAsync();
+    private void FullscreenCapture_Click(object sender, RoutedEventArgs e)
+    {
+        // Left-click keeps fast default capture when ScreenCaptureMode is fixed or with modifier? Show the
+        // monitor/halves preset menu as specified in M11 (full default capture is the first item).
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        DarkMenuRenderer.Apply(menu);
+
+        var defaultItem = new Forms.ToolStripMenuItem(Loc.Get("Action_Fullscreen"))
+        {
+            Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold)
+        };
+        defaultItem.Click += (_, _) => _ = StartFullscreenCaptureAsync();
+        menu.Items.Add(defaultItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        TrayIconService.AddFullScreenPresetItems(menu.Items, Loc, (preset, monitorIndex) => _ = StartScreenPresetCaptureAsync(preset, monitorIndex));
+
+        Point origin = FullscreenButton.TranslatePoint(new Point(0, FullscreenButton.ActualHeight), this);
+        Point screen = PointToScreen(origin);
+        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    }
 
     private void Delay_Click(object sender, RoutedEventArgs e)
     {
@@ -650,16 +694,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        var menu = new Forms.ContextMenuStrip();
         DarkMenuRenderer.Apply(menu);
+        bool showThumbs = _settings.ShowWindowThumbnails;
+        menu.ShowImageMargin = showThumbs;
+
         var pick = new Forms.ToolStripMenuItem(Loc.Get("Menu_PickWindow"))
         {
             Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold)
         };
         pick.Click += (_, _) => _ = StartWindowPickAsync();
         menu.Items.Add(pick);
+
+        var activeItem = new Forms.ToolStripMenuItem(Loc.Get("Menu_ActiveWindow"));
+        activeItem.Click += (_, _) => _ = StartActiveWindowCaptureAsync();
+        menu.Items.Add(activeItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
 
+        var itemList = new List<Forms.ToolStripMenuItem>();
         if (windows.Count == 0)
         {
             menu.Items.Add(new Forms.ToolStripMenuItem(Loc.Get("Menu_NoWindows")) { Enabled = false });
@@ -668,10 +720,33 @@ public partial class MainWindow : Window
         {
             foreach (var window in windows.Take(30))
             {
-                var item = new Forms.ToolStripMenuItem(Shorten(window.Title, 60));
+                var item = new Forms.ToolStripMenuItem(Shorten(window.Title, 60))
+                {
+                    ImageScaling = Forms.ToolStripItemImageScaling.None
+                };
                 item.Click += (_, _) => _ = CaptureWindowAsync(window);
                 menu.Items.Add(item);
+                itemList.Add(item);
             }
+        }
+
+        var thumbCts = new CancellationTokenSource();
+        SynchronizationContext uiContext = SynchronizationContext.Current ?? new SynchronizationContext();
+        menu.Closed += (_, _) =>
+        {
+            try { thumbCts.Cancel(); } catch { }
+            WindowThumbnailProvider.DisposeItemImages(itemList);
+            foreach (Forms.ToolStripItem it in menu.Items)
+            {
+                try { it.Dispose(); } catch { }
+            }
+            try { menu.Dispose(); } catch { }
+            try { thumbCts.Dispose(); } catch { }
+        };
+
+        if (showThumbs && windows.Count > 0)
+        {
+            _ = WindowThumbnailProvider.PopulateThumbnailsAsync(menu, itemList, windows, thumbCts.Token, uiContext);
         }
 
         var p = PointToScreen(new Point(0, WindowButton.ActualHeight + 44));
@@ -707,16 +782,20 @@ public partial class MainWindow : Window
             using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
             BitmapSource bitmapSource = ScreenCapture.ToBitmapSource(screen);
 
-            var overlay = new CaptureOverlay(bitmapSource);
+            var overlay = new CaptureOverlay(bitmapSource, _settings.SelectionImmediateOnMouseUp);
             bool? ok = overlay.ShowDialog();
             if (ok == true && overlay.SelectedPixelRect is Int32Rect pxRect)
             {
                 using Bitmap cropped = ScreenCapture.Crop(screen, pxRect);
-                _settings.LastCapturedRegion = PixelRegionHelper.Format(
-                    WindowCapture.VirtualScreenX + pxRect.X,
-                    WindowCapture.VirtualScreenY + pxRect.Y,
-                    pxRect.Width,
-                    pxRect.Height);
+                int screenX = WindowCapture.VirtualScreenX + pxRect.X;
+                int screenY = WindowCapture.VirtualScreenY + pxRect.Y;
+                _settings.LastCapturedRegion = PixelRegionHelper.Format(screenX, screenY, pxRect.Width, pxRect.Height);
+                try { _settings.LastCapturedMonitorDevice = Monitors.CurrentDeviceSignature(); }
+                catch { _settings.LastCapturedMonitorDevice = ""; }
+
+                if (_settings.CaptureMousepointer)
+                    CursorCapture.DrawCursorOnBitmap(cropped, new Drawing.Rectangle(screenX, screenY, cropped.Width, cropped.Height));
+
                 SaveSettings();
                 SetCapture(cropped, Loc.Get("Mode_Region"), "");
             }
@@ -741,12 +820,69 @@ public partial class MainWindow : Window
         {
             Hide();
             await RunDelayAsync();
-            using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
-            SetCapture(screen, Loc.Get("Mode_FullScreen"), "");
+            await Task.Delay(120); // allow window compositing after hiding PrintSync
+
+            Drawing.Rectangle targetRect;
+            string label = Loc.Get("Mode_FullScreen");
+            if (_settings.ScreenCaptureMode == "fixed")
+            {
+                var monitors = Monitors.GetMonitors();
+                var vb = new Drawing.Rectangle(WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY, WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+                targetRect = ScreenPresetCalculator.Compute(ScreenPreset.Monitor, monitors, vb, _settings.FixedMonitorIndex);
+                if (targetRect.Width > 0 && targetRect.Height > 0)
+                    label = monitors[Math.Clamp(_settings.FixedMonitorIndex, 0, monitors.Count - 1)].DisplayName;
+                else
+                    targetRect = vb;
+            }
+            else
+            {
+                targetRect = new Drawing.Rectangle(WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY, WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+            }
+
+            using Bitmap screen = ScreenCapture.CaptureRegion(targetRect.X, targetRect.Y, targetRect.Width, targetRect.Height, _settings.CaptureMousepointer);
+            SetCapture(screen, label, "");
             ShowMain();
         }
         catch (Exception ex)
         {
+            AppLog.Error("Fullscreen capture failed", ex);
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StartScreenPresetCaptureAsync(ScreenPreset preset, int monitorIndex)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            Hide();
+            await RunDelayAsync();
+            await Task.Delay(120);
+
+            var monitors = Monitors.GetMonitors();
+            var vb = new Drawing.Rectangle(WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY, WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+            Drawing.Rectangle rect = ScreenPresetCalculator.Compute(preset, monitors, vb, monitorIndex);
+            string label = preset == ScreenPreset.Monitor
+                ? monitors[Math.Clamp(monitorIndex, 0, Math.Max(0, monitors.Count - 1))].DisplayName
+                : preset switch
+                {
+                    ScreenPreset.LeftHalf or ScreenPreset.RightHalf or ScreenPreset.TopHalf or ScreenPreset.BottomHalf => Loc.Get("Mode_ScreenPart"),
+                    _ => Loc.Get("Mode_FullScreen")
+                };
+
+            using Bitmap screen = ScreenCapture.CaptureRegion(rect.X, rect.Y, rect.Width, rect.Height, _settings.CaptureMousepointer);
+            SetCapture(screen, label, "");
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"Screen preset capture ({preset}) failed", ex);
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
             ShowMain();
         }
@@ -777,7 +913,7 @@ public partial class MainWindow : Window
 
             await RunDelayAsync();
             if (IsVisible) Hide();
-            using Bitmap bmp = WindowCapture.Capture(selected);
+            using Bitmap bmp = WindowCapture.Capture(selected, _settings);
             SetCapture(bmp, Loc.Get("Mode_Window"), selected.Title);
             ShowMain();
         }
@@ -800,7 +936,7 @@ public partial class MainWindow : Window
         {
             if (IsVisible) Hide();
             await RunDelayAsync();
-            using Bitmap bmp = WindowCapture.Capture(window);
+            using Bitmap bmp = WindowCapture.Capture(window, _settings);
             SetCapture(bmp, Loc.Get("Mode_Window"), window.Title);
             ShowMain();
         }
@@ -814,9 +950,6 @@ public partial class MainWindow : Window
             _busy = false;
         }
     }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
 
     private async Task StartLastRegionCaptureAsync()
     {
@@ -835,9 +968,20 @@ public partial class MainWindow : Window
                 return;
             }
 
+            try
+            {
+                string currentSig = Monitors.CurrentDeviceSignature();
+                if (!string.IsNullOrEmpty(_settings.LastCapturedMonitorDevice) &&
+                    !string.Equals(_settings.LastCapturedMonitorDevice, currentSig, StringComparison.Ordinal))
+                {
+                    AppLog.Info("Monitor layout changed since last region; using intersected region.");
+                }
+            }
+            catch { }
+
             if (IsVisible) Hide();
             await Task.Delay(100);
-            using Bitmap bmp = ScreenCapture.CaptureRegion(clipped.X, clipped.Y, clipped.Width, clipped.Height);
+            using Bitmap bmp = ScreenCapture.CaptureRegion(clipped.X, clipped.Y, clipped.Width, clipped.Height, _settings.CaptureMousepointer);
             SetCapture(bmp, Loc.Get("Mode_Region"), "");
             ShowMain();
         }
@@ -859,14 +1003,13 @@ public partial class MainWindow : Window
         _busy = true;
         try
         {
-            IntPtr hwnd = GetForegroundWindow();
+            // Hide PrintSync first so our own window/tray menus never become the "active window",
+            // and resolve HWND after the delay so popups closed by hiding settle to the real app.
             if (IsVisible) Hide();
+            await Task.Delay(150);
             await RunDelayAsync();
-            await Task.Delay(120);
 
-            WindowInfo? window = hwnd != IntPtr.Zero
-                ? WindowCapture.GetWindows().FirstOrDefault(w => w.Handle == hwnd)
-                : null;
+            WindowInfo? window = WindowCapture.GetActiveWindowInfo();
             if (window is null)
             {
                 StatusText.Text = Loc.Get("Status_NoActiveWindow");
@@ -874,7 +1017,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            using Bitmap bmp = WindowCapture.Capture(window);
+            using Bitmap bmp = WindowCapture.Capture(window, _settings);
             SetCapture(bmp, Loc.Get("Mode_Window"), window.Title);
             ShowMain();
         }
@@ -896,7 +1039,7 @@ public partial class MainWindow : Window
         _busy = true;
         try
         {
-            byte[]? png = await TryReadClipboardImagePngAsync();
+            byte[]? png = await ClipboardReaderService.TryReadImagePngAsync();
             if (png is null)
             {
                 StatusText.Text = Loc.Get("Status_ClipboardNoImage");
@@ -919,34 +1062,6 @@ public partial class MainWindow : Window
         {
             _busy = false;
         }
-    }
-
-    private static async Task<byte[]?> TryReadClipboardImagePngAsync()
-    {
-        for (int attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                if (System.Windows.Clipboard.ContainsImage())
-                {
-                    BitmapSource? source = System.Windows.Clipboard.GetImage();
-                    if (source is not null) return ScreenCapture.ToPng(source);
-                }
-                if (System.Windows.Clipboard.ContainsData("PNG") &&
-                    System.Windows.Clipboard.GetData("PNG") is Stream stream)
-                {
-                    using var ms = new MemoryStream();
-                    await stream.CopyToAsync(ms);
-                    return ms.ToArray();
-                }
-                return null;
-            }
-            catch (Exception ex) when (ex is ExternalException)
-            {
-                await Task.Delay(60);
-            }
-        }
-        return null;
     }
 
     // ----- Preview, clipboard, save -----

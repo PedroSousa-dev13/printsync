@@ -1,7 +1,11 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
+using PrintSync.Services.Capture;
 
 namespace PrintSync.Services;
 
@@ -10,6 +14,9 @@ public sealed class WindowInfo
     public IntPtr Handle { get; init; }
     public string Title { get; init; } = "";
     public Rectangle Rect { get; init; }
+    public int ProcessId { get; init; }
+    public string ProcessName { get; init; } = "";
+    public bool IsMinimized { get; init; }
     public override string ToString() => Title;
 }
 
@@ -22,6 +29,8 @@ public static class WindowCapture
     private const int DwmwaExtendedFrameBounds = 9;
     private const int DwmwaCloaked = 14;
 
+    private static readonly ConcurrentDictionary<uint, string> ProcessNameCache = new();
+
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [DllImport("user32.dll")]
@@ -29,6 +38,15 @@ public static class WindowCapture
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
@@ -68,6 +86,8 @@ public static class WindowCapture
     public static int VirtualScreenWidth => Math.Max(1, GetSystemMetrics(78));
     public static int VirtualScreenHeight => Math.Max(1, GetSystemMetrics(79));
 
+    public static bool IsWindowMinimized(IntPtr hWnd) => hWnd != IntPtr.Zero && IsIconic(hWnd);
+
     /// <summary>Returns visible top-level windows in z-order (topmost first).</summary>
     public static List<WindowInfo> GetWindows()
     {
@@ -94,16 +114,81 @@ public static class WindowCapture
             Rectangle rect = GetBounds(hWnd);
             if (rect.Width < 80 || rect.Height < 40) return true;
 
-            var sb = new StringBuilder(titleLen + 1);
-            GetWindowText(hWnd, sb, sb.Capacity);
-            string title = sb.ToString().Trim();
+            string title = ReadTitle(hWnd, titleLen);
             if (title.Length == 0) return true;
 
-            result.Add(new WindowInfo { Handle = hWnd, Title = title, Rect = rect });
+            result.Add(CreateWindowInfo(hWnd, title, rect, pid));
             return true;
         }, IntPtr.Zero);
 
         return result;
+    }
+
+    /// <summary>
+    /// Builds a WindowInfo directly from an HWND without applying the 80x40 or title-length filters
+    /// of GetWindows() (needed for ActiveWindow capture). Ignores invisible or zero-sized windows.
+    /// </summary>
+    public static WindowInfo? GetWindowInfo(IntPtr hWnd, bool ignoreOwnProcess = true)
+    {
+        if (hWnd == IntPtr.Zero || !IsWindow(hWnd) || !IsWindowVisible(hWnd)) return null;
+        if (DwmGetWindowAttribute(hWnd, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+            return null;
+
+        GetWindowThreadProcessId(hWnd, out uint pid);
+        if (ignoreOwnProcess && pid == (uint)Environment.ProcessId) return null;
+
+        Rectangle rect = GetBounds(hWnd);
+        if (rect.Width < 1 || rect.Height < 1) return null;
+
+        string title = ReadTitle(hWnd, GetWindowTextLength(hWnd));
+        if (title.Length == 0) title = ResolveProcessName(pid) is { Length: > 0 } pn ? pn : LocalizedUntitled();
+        return CreateWindowInfo(hWnd, title, rect, pid);
+    }
+
+    /// <summary>Returns the current foreground window (excluding PrintSync itself), or null.</summary>
+    public static WindowInfo? GetActiveWindowInfo()
+    {
+        IntPtr hwnd = GetForegroundWindow();
+        return GetWindowInfo(hwnd, ignoreOwnProcess: true);
+    }
+
+    private static string LocalizedUntitled() => Localization.Localizer.Instance.Get("Window_Untitled");
+
+    private static WindowInfo CreateWindowInfo(IntPtr hWnd, string title, Rectangle rect, uint pid) => new()
+    {
+        Handle = hWnd,
+        Title = title,
+        Rect = rect,
+        ProcessId = (int)pid,
+        ProcessName = ResolveProcessName(pid),
+        IsMinimized = IsIconic(hWnd)
+    };
+
+    private static string ReadTitle(IntPtr hWnd, int titleLen)
+    {
+        if (titleLen <= 0) return "";
+        var sb = new StringBuilder(Math.Max(256, titleLen + 1));
+        GetWindowText(hWnd, sb, sb.Capacity);
+        return sb.ToString().Trim();
+    }
+
+    public static string ResolveProcessName(uint pid)
+    {
+        if (pid == 0) return "";
+        if (ProcessNameCache.TryGetValue(pid, out string? cached)) return cached;
+
+        string name = "";
+        try
+        {
+            using var proc = Process.GetProcessById((int)pid);
+            name = WindowCaptureRules.StripExeExtension(proc.ProcessName);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException or SystemException)
+        {
+            // Process exited or protected: leave empty (rules simply won't match).
+        }
+        ProcessNameCache[pid] = name;
+        return name;
     }
 
     public static Rectangle GetBounds(IntPtr hWnd)
@@ -118,15 +203,71 @@ public static class WindowCapture
         return Rectangle.Empty;
     }
 
-    /// <summary>
-    /// Captures a window using PrintWindow (works for occluded windows on modern Windows).
-    /// Falls back to a screen crop if PrintWindow fails.
-    /// </summary>
-    public static Bitmap Capture(WindowInfo window)
+    /// <summary>Pure helper: screen rectangle represented after applying border crop margins to a window.</summary>
+    public static Rectangle GetEffectiveScreenRect(Rectangle windowRect, AppSettings? settings)
     {
-        Rectangle rect = window.Rect;
-        if (rect.Width < 1 || rect.Height < 1)
-            rect = new Rectangle(rect.X, rect.Y, Math.Max(1, rect.Width), Math.Max(1, rect.Height));
+        if (settings is null) return windowRect;
+        Rectangle inner = RoundedCornerMask.ComputeCropRect(
+            Math.Max(1, windowRect.Width), Math.Max(1, windowRect.Height),
+            settings.WindowCropLeft, settings.WindowCropTop, settings.WindowCropRight, settings.WindowCropBottom);
+        return new Rectangle(windowRect.X + inner.X, windowRect.Y + inner.Y, inner.Width, inner.Height);
+    }
+
+    /// <summary>
+    /// Captures a window honoring WindowCaptureMode ("auto", "screen" = as displayed, "printwindow"),
+    /// per-process WindowCaptureRules, border crop, optional transparent rounded corners and optional cursor.
+    /// </summary>
+    public static Bitmap Capture(WindowInfo window, AppSettings? settings = null)
+    {
+        Rectangle rect = GetBounds(window.Handle);
+        if (rect.Width < 1 || rect.Height < 1) rect = window.Rect;
+        rect = new Rectangle(rect.X, rect.Y, Math.Max(1, rect.Width), Math.Max(1, rect.Height));
+
+        string mode = AppSettings.NormalizeWindowCaptureMode(settings?.WindowCaptureMode);
+        bool transparentCorners = settings?.WindowTransparentCorners ?? false;
+
+        if (settings is not null)
+        {
+            WindowCaptureRule? rule = WindowCaptureRules.FindRule(settings.WindowCaptureRules, window.ProcessName);
+            if (rule is not null)
+            {
+                string overrideMode = WindowCaptureRules.NormalizeModeOverride(rule.ModeOverride);
+                if (overrideMode == WindowCaptureRules.ModeScreen) mode = "screen";
+                else if (overrideMode == WindowCaptureRules.ModePrintWindow) mode = "printwindow";
+                if (rule.RemoveCorners.HasValue) transparentCorners = rule.RemoveCorners.Value;
+            }
+        }
+
+        Bitmap raw = CaptureRaw(window.Handle, rect, mode);
+        Bitmap cropped = raw;
+        if (settings is not null &&
+            (settings.WindowCropLeft > 0 || settings.WindowCropTop > 0 || settings.WindowCropRight > 0 || settings.WindowCropBottom > 0))
+        {
+            cropped = RoundedCornerMask.CropMargins(raw, settings.WindowCropLeft, settings.WindowCropTop, settings.WindowCropRight, settings.WindowCropBottom);
+            raw.Dispose();
+        }
+
+        if (transparentCorners && settings is not null)
+        {
+            Bitmap rounded = RoundedCornerMask.Apply(
+                cropped, settings.WindowCornerRadiusPx, (CornerMask)settings.WindowCornerMaskFlags);
+            cropped.Dispose();
+            cropped = rounded;
+        }
+
+        if (settings?.CaptureMousepointer == true)
+        {
+            Rectangle effectiveRect = GetEffectiveScreenRect(rect, settings);
+            CursorCapture.DrawCursorOnBitmap(cropped, effectiveRect);
+        }
+
+        return cropped;
+    }
+
+    private static Bitmap CaptureRaw(IntPtr hwnd, Rectangle rect, string normalizedMode)
+    {
+        if (normalizedMode == "screen")
+            return ScreenCapture.CaptureRegion(rect.X, rect.Y, rect.Width, rect.Height);
 
         var bmp = new Bitmap(rect.Width, rect.Height, PixelFormat.Format32bppArgb);
         bool ok;
@@ -135,7 +276,7 @@ public static class WindowCapture
             IntPtr hdc = g.GetHdc();
             try
             {
-                ok = PrintWindow(window.Handle, hdc, 2 /* PW_RENDERFULLCONTENT */);
+                ok = hwnd != IntPtr.Zero && PrintWindow(hwnd, hdc, 2 /* PW_RENDERFULLCONTENT */);
             }
             finally
             {
@@ -149,6 +290,7 @@ public static class WindowCapture
         var fallback = new Bitmap(rect.Width, rect.Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(fallback))
         {
+            g.Clear(Color.Transparent);
             g.CopyFromScreen(rect.X, rect.Y, 0, 0, new Size(rect.Width, rect.Height), CopyPixelOperation.SourceCopy);
         }
         return fallback;

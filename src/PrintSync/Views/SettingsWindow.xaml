@@ -121,6 +121,57 @@
                                        Text="{local:Loc Settings_PrintScreenHint}"/>
 
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_FullscreenTarget}" Style="{StaticResource FieldLabel}" Margin="0,18,0,10"/>
+                            <WrapPanel>
+                                <RadioButton x:Name="ScreenModeAuto" Style="{StaticResource ChipRadio}" Content="{local:Loc Settings_ScreenModeAuto}" GroupName="ScreenMode"/>
+                                <RadioButton x:Name="ScreenModeFixed" Style="{StaticResource ChipRadio}" Content="{local:Loc Settings_ScreenModeFixed}" GroupName="ScreenMode"/>
+                                <ComboBox x:Name="FixedMonitorBox" Width="210" Margin="4,0,0,6" VerticalContentAlignment="Center"/>
+                            </WrapPanel>
+
+                            <CheckBox x:Name="CaptureCursorToggle" Style="{StaticResource ToggleSwitch}"
+                                      Content="{local:Loc Settings_CaptureCursor}" Margin="0,12,0,4"/>
+                            <CheckBox x:Name="SelectionImmediateToggle" Style="{StaticResource ToggleSwitch}"
+                                      Content="{local:Loc Settings_SelectionImmediate}" Margin="0,6,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_SelectionImmediateHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_WindowCaptureSection}" Style="{StaticResource FieldLabel}" Margin="0,18,0,10"/>
+                            <ComboBox x:Name="WindowModeBox" Width="340" HorizontalAlignment="Left" Margin="0,0,0,10">
+                                <ComboBoxItem x:Name="WinModeAuto" Tag="auto"/>
+                                <ComboBoxItem x:Name="WinModeScreen" Tag="screen"/>
+                                <ComboBoxItem x:Name="WinModePrint" Tag="printwindow"/>
+                            </ComboBox>
+                            <WrapPanel>
+                                <CheckBox x:Name="WindowTransparentCornersToggle" Style="{StaticResource ToggleSwitch}"
+                                          Content="{local:Loc Settings_WindowCorners}"/>
+                                <TextBlock Text="{local:Loc Settings_WindowRadius}" Foreground="{StaticResource Text}" FontSize="12" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                                <TextBox x:Name="CornerRadiusBox" Width="56" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,10,0,0">
+                                <TextBlock Text="{local:Loc Settings_WindowCrop}" Foreground="{StaticResource Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBox x:Name="WinCropLeftBox" Width="48" ToolTip="Left" Margin="0,0,6,0"/>
+                                <TextBox x:Name="WinCropTopBox" Width="48" ToolTip="Top" Margin="0,0,6,0"/>
+                                <TextBox x:Name="WinCropRightBox" Width="48" ToolTip="Right" Margin="0,0,6,0"/>
+                                <TextBox x:Name="WinCropBottomBox" Width="48" ToolTip="Bottom"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="ShowThumbnailsToggle" Style="{StaticResource ToggleSwitch}"
+                                      Content="{local:Loc Settings_ShowThumbnails}" Margin="0,12,0,4"/>
+
+                            <TextBlock Text="{local:Loc Settings_WindowRules}" Style="{StaticResource FieldLabel}" Margin="0,14,0,8"/>
+                            <ListBox x:Name="WindowRulesList" Height="86" Margin="0,0,0,8"/>
+                            <TextBlock Text="{local:Loc Settings_RuleProcessHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,0,0,4"/>
+                            <WrapPanel>
+                                <TextBox x:Name="RuleProcessBox" Width="170" Margin="0,0,8,4"/>
+                                <ComboBox x:Name="RuleModeBox" Width="120" Margin="0,0,8,4" SelectedIndex="0">
+                                    <ComboBoxItem Tag="Screen">Screen</ComboBoxItem>
+                                    <ComboBoxItem Tag="PrintWindow">PrintWindow</ComboBoxItem>
+                                    <ComboBoxItem Tag="Auto" Content="{local:Loc Rule_ModeFollow}"/>
+                                </ComboBox>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Add}" Click="AddWindowRule_Click" Padding="10,4" FontSize="12"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Remove}" Click="RemoveWindowRule_Click" Padding="10,4" FontSize="12" Margin="6,0,0,0"/>
+                            </WrapPanel>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
                             <TextBlock Text="{local:Loc Settings_GifDuration}" Style="{StaticResource FieldLabel}" Margin="0,18,0,8"/>
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="Gif3" Style="{StaticResource ChipRadio}" Content="3 s" GroupName="GifDuration"/>

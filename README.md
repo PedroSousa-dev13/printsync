@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0), v1.1.1 fixes and M10 foundations (v1.2.0). Current features:
+All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0), v1.1.1 fixes, M10 foundations (v1.2.0) and M11 daily-capture v2 (v1.3.0). Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -56,6 +56,12 @@ Example MCP configuration entry:
   - **Hotkeys v2:** press-to-capture hotkey boxes (no typing; handles Alt chords delivered via `Key.System`, Esc to revert, Backspace/Delete to clear, supports Enter, arrows, Home/End, PageUp/PageDown, Insert/Delete, Minus/Equals), three additional optional hotkeys (**Last region**, **Active window**, **Clipboard image**), per-action external-conflict reporting (e.g. Win32 error `1409` when Greenshot holds `Alt+PrintScreen` without blocking other shortcuts), and a **Greenshot preset** button (`Ctrl+PrintScreen`, `Alt+Ctrl+Enter`, `Alt+PrintScreen`, `Shift+PrintScreen`). Startup hotkey failures are surfaced in the status line and logs.
   - **Tabbed Settings & Per-Monitor DPI:** Settings organized into six tabs (General, Capture, Hotkeys, Library, Recipes, Export) with a fixed Save/Cancel footer; custom capture delay in milliseconds (`DelayMilliseconds`); explicit `PerMonitorV2` DPI and `longPathAware` manifest; Onboarding opens inline over Settings without closing it or altering `DialogResult`.
 
+- **Daily capture v2 (M11 / v1.3.0):**
+  - **Region overlay v2 & pixel loupe:** pure `SelectionSession` state machine (`Idle` → `Dragging` → `Adjusting`) with an independent handles layer (8 resize handles + interior move), clamped to screen bounds, arrow keys (1 px, Shift 10 px, Ctrl to resize), `Shift` 1:1 aspect lock and `Tab` cycle (1:1, 16:9, 4:3), Enter or double-click to confirm, and two-stage Esc (clear selection first, cancel overlay on second Esc). By default mouse-up enters Adjusting mode; `SelectionImmediateOnMouseUp` restores classic instant confirm. A pixel loupe (`19×15` neighbourhood, nearest-neighbour zoom) shows the exact center pixel HEX color, physical X/Y and selection W×H, flipping automatically near screen edges.
+  - **Presets, Last Region & cursor capture:** `Last region` remembers both the rectangle and monitor signature (re-validated on topology change); Fullscreen presets menu covers all monitors, primary monitor, individual monitors and left/right/top/bottom halves, plus `auto` / `fixed` monitor mode in Settings. `Capture cursor` option draws the mouse pointer at its hotspot on captures. **Active window** hotkey/menu now reads the foreground window after hiding PrintSync, ignores our own PID and applies no minimum-size filter.
+  - **Window capture modes, corners & rules:** `WindowCaptureMode` (`auto`, `screen`, `printwindow`), per-process `WindowCaptureRules` (mode override + optional corner removal), transparent rounded window corners with OS-aware default radius (8 px on Windows 11, 0 on Windows 10) and configurable border crop margins. Window menus show icons immediately and fill in window thumbnails in the background (bounded concurrency, minimized windows skipped, cache disposed cleanly).
+  - **Clipboard & file import:** clipboard open prefers the native `PNG` stream (with retry against clipboard locks); **Open image file...** dialog and tray/menus support PNG/JPG/WebP via `LoadBitmapAnyFormat`; overlays use `Topmost=true`.
+
 ## Requirements
 
 - Windows 10 / 11 (x64)
@@ -100,6 +106,7 @@ To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 ins
 - **M9 — Editor power tools:** done — redo stack (Ctrl+Y) and translucent highlight annotation tool, EN/pt-PT localized
 - **v1.1.1 — Hotfix release:** done — real `{counter}` (and `{counter:000}`) filename tokens persisted after actual saves (cancelled dialogs never consume numbers), CLI `--out` respects target format and refuses overwriting without `--force`, history size limit applies immediately on saving Settings, Recent library search matches window title, mode, filename and date as well as OCR text, atomic `settings.json` writes, Editor asks before discarding unsaved edits on Cancel/Esc, modifier-less `PrintScreen` and `F1`–`F12` allowed in hotkeys, release script reads version from `.csproj` and finds Inno Setup installed per-user (`%LOCALAPPDATA%\Programs\Inno Setup 6`), and fixed invalid `RestartApplications` value in `installer/PrintSync.iss` so Inno Setup 6 compiles the installer end-to-end.
 - **M10 — Foundations (v1.2.0):** done — daily redacted file logging + Log Viewer + Copy diagnostics + global exception dialog, single-instance Mutex + Named Pipe IPC (`--exit`, `--reload`, `open_file`/`show` forwarding, `--data-dir` isolation), live `settings.json` hot-reload, Inno Setup graceful `--exit` pre-install hook, `PerMonitorV2` manifest, tabbed Settings window, press-to-capture Hotkeys v2 with Last Region / Active Window / Clipboard Image shortcuts, Greenshot preset and external-conflict reporting.
+- **M11 — Daily capture v2 (v1.3.0):** done — region overlay v2 with `Adjusting` state, resize/move handles, arrow nudging, Shift/Tab aspect ratios, two-stage Esc and pixel loupe with HEX color; Last Region monitor signature; monitor and half-screen presets + fixed monitor mode; cursor capture; Active Window capture without size filter; window capture modes (`auto`/`screen`/`printwindow`), rounded-corner transparency, crop margins and per-process rules; async window thumbnails in menus; native PNG clipboard import and WebP file open.
 
 ## Third-party libraries
 

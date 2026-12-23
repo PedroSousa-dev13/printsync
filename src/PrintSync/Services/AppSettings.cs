@@ -34,6 +34,33 @@ public sealed class AppSettings
     /// <summary>Last confirmed region capture in absolute physical screen pixels, formatted as "x,y,w,h".</summary>
     public string LastCapturedRegion { get; set; } = "";
 
+    /// <summary>Monitor topology signature when LastCapturedRegion was recorded (detects monitor layout changes).</summary>
+    public string LastCapturedMonitorDevice { get; set; } = "";
+
+    /// <summary>When true, releasing the mouse on a valid region immediately confirms; otherwise enters Adjusting with handles.</summary>
+    public bool SelectionImmediateOnMouseUp { get; set; }
+
+    /// <summary>"auto" (whole virtual screen) or "fixed" (FixedMonitorIndex monitor).</summary>
+    public string ScreenCaptureMode { get; set; } = "auto";
+    public int FixedMonitorIndex { get; set; }
+
+    /// <summary>Draw the mouse cursor onto captured screenshots (default false; Greenshot preset sets true).</summary>
+    public bool CaptureMousepointer { get; set; }
+
+    /// <summary>Window capture mode: "auto" (PrintWindow w/ fallback), "screen" (as displayed) or "printwindow".</summary>
+    public string WindowCaptureMode { get; set; } = "auto";
+    public bool WindowTransparentCorners { get; set; }
+    public int WindowCornerRadiusPx { get; set; } = Capture.RoundedCornerMask.DefaultCornerRadiusForCurrentOs();
+    public int WindowCornerMaskFlags { get; set; } = (int)Capture.CornerMask.All;
+    public int WindowCropLeft { get; set; }
+    public int WindowCropTop { get; set; }
+    public int WindowCropRight { get; set; }
+    public int WindowCropBottom { get; set; }
+    public List<Capture.WindowCaptureRule> WindowCaptureRules { get; set; } = [];
+
+    /// <summary>Load window thumbnails asynchronously in the Window picker menus.</summary>
+    public bool ShowWindowThumbnails { get; set; } = true;
+
     public string FilenameTemplate { get; set; } = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
 
     /// <summary>Persisted value used for the {counter} token in filename templates (always &gt;= 1).</summary>
@@ -111,6 +138,16 @@ public sealed class AppSettings
         _ => UploadHttp
     };
 
+    public static string NormalizeScreenCaptureMode(string? mode) =>
+        mode?.Trim().ToLowerInvariant() == "fixed" ? "fixed" : "auto";
+
+    public static string NormalizeWindowCaptureMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        "screen" => "screen",
+        "printwindow" => "printwindow",
+        _ => "auto"
+    };
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     private static string? _dataDirectoryOverride;
@@ -141,6 +178,17 @@ public sealed class AppSettings
                     if (loaded.DelaySeconds < 0 || loaded.DelaySeconds > 60) loaded.DelaySeconds = 0;
                     if (loaded.DelayMilliseconds < 0 || loaded.DelayMilliseconds > 60000) loaded.DelayMilliseconds = 0;
                     loaded.LastCapturedRegion ??= "";
+                    loaded.LastCapturedMonitorDevice ??= "";
+                    loaded.ScreenCaptureMode = NormalizeScreenCaptureMode(loaded.ScreenCaptureMode);
+                    if (loaded.FixedMonitorIndex < 0) loaded.FixedMonitorIndex = 0;
+                    loaded.WindowCaptureMode = NormalizeWindowCaptureMode(loaded.WindowCaptureMode);
+                    loaded.WindowCornerRadiusPx = Math.Clamp(loaded.WindowCornerRadiusPx, 0, 200);
+                    loaded.WindowCornerMaskFlags &= (int)Capture.CornerMask.All;
+                    loaded.WindowCropLeft = Math.Clamp(loaded.WindowCropLeft, 0, 500);
+                    loaded.WindowCropTop = Math.Clamp(loaded.WindowCropTop, 0, 500);
+                    loaded.WindowCropRight = Math.Clamp(loaded.WindowCropRight, 0, 500);
+                    loaded.WindowCropBottom = Math.Clamp(loaded.WindowCropBottom, 0, 500);
+                    loaded.WindowCaptureRules = Capture.WindowCaptureRules.NormalizeList(loaded.WindowCaptureRules);
                     if (string.IsNullOrWhiteSpace(loaded.FilenameTemplate)) loaded.FilenameTemplate = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
                     if (loaded.FilenameCounter < 1) loaded.FilenameCounter = 1;
                     if (loaded.MaxHistory < 1) loaded.MaxHistory = 100;

@@ -45,6 +45,15 @@ public static class ScreenCapture
         return bmp;
     }
 
+    /// <summary>Captures a screen rectangle and optionally draws the mouse cursor on it when inside.</summary>
+    public static Bitmap CaptureRegion(int x, int y, int width, int height, bool captureCursor)
+    {
+        Bitmap bmp = CaptureRegion(x, y, width, height);
+        if (captureCursor)
+            Capture.CursorCapture.DrawCursorOnBitmap(bmp, new Rectangle(x, y, bmp.Width, bmp.Height));
+        return bmp;
+    }
+
     /// <summary>Encodes a bitmap as PNG with all ancillary metadata chunks stripped.</summary>
     public static byte[] ToPng(Bitmap bmp)
     {
@@ -67,6 +76,24 @@ public static class ScreenCapture
     {
         var bytes = ToPng(bmp);
         return FromPng(bytes);
+    }
+
+    /// <summary>Loads PNG/JPG/BMP/GIF/TIFF via GDI+ and falls back to SkiaSharp for WebP and other formats.</summary>
+    public static Bitmap LoadBitmapAnyFormat(string path)
+    {
+        try
+        {
+            return new Bitmap(path);
+        }
+        catch
+        {
+            using var sk = SkiaSharp.SKBitmap.Decode(path)
+                ?? throw new InvalidDataException($"Unsupported or corrupt image file: {path}");
+            using var img = SkiaSharp.SKImage.FromBitmap(sk);
+            using var data = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            using var ms = new MemoryStream(data.ToArray());
+            return new Bitmap(ms);
+        }
     }
 
     public static BitmapSource FromPng(byte[] png)
