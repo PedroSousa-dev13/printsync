@@ -10,6 +10,32 @@
         <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
+    <Window.Resources>
+        <Style x:Key="RecentItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="b" Background="Transparent" CornerRadius="8" Padding="6,5">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#141821"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#1A1F2B"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="228"/>
@@ -18,8 +44,10 @@
 
         <!-- Sidebar -->
         <Border Grid.Column="0" Background="{StaticResource Sidebar}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
-            <Grid Margin="20,22,20,18">
+            <Grid Margin="20,22,20,16">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
@@ -36,40 +64,69 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Grid.Row="1" Margin="0,36,0,0">
-                    <Border Background="#1A1F2B" CornerRadius="8" Padding="12,10" Margin="0,0,0,6">
+                <StackPanel Grid.Row="1" Margin="0,26,0,0">
+                    <Border Background="#1A1F2B" CornerRadius="8" Padding="12,10" Margin="0,0,0,4">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" VerticalAlignment="Center"/>
                             <TextBlock Text="Capture" Margin="10,0,0,0" FontFamily="Segoe UI Semibold" FontSize="13.5"/>
                         </StackPanel>
                     </Border>
-                    <Border Padding="12,10">
+                    <Border Padding="12,7">
                         <DockPanel>
-                            <TextBlock Text="Editor" Foreground="{StaticResource Muted}" FontSize="13.5"/>
+                            <TextBlock Text="Editor" Foreground="{StaticResource Muted}" FontSize="13"/>
                             <TextBlock DockPanel.Dock="Right" Text="soon" Foreground="#5A6375" FontSize="11" VerticalAlignment="Center"/>
                         </DockPanel>
                     </Border>
-                    <Border Padding="12,10">
+                    <Border Padding="12,7">
                         <DockPanel>
-                            <TextBlock Text="OCR" Foreground="{StaticResource Muted}" FontSize="13.5"/>
+                            <TextBlock Text="OCR" Foreground="{StaticResource Muted}" FontSize="13"/>
                             <TextBlock DockPanel.Dock="Right" Text="soon" Foreground="#5A6375" FontSize="11" VerticalAlignment="Center"/>
                         </DockPanel>
                     </Border>
-                    <Border Padding="12,10">
+                    <Border Padding="12,7">
                         <DockPanel>
-                            <TextBlock Text="Privacy" Foreground="{StaticResource Muted}" FontSize="13.5"/>
-                            <TextBlock DockPanel.Dock="Right" Text="soon" Foreground="#5A6375" FontSize="11" VerticalAlignment="Center"/>
-                        </DockPanel>
-                    </Border>
-                    <Border Padding="12,10">
-                        <DockPanel>
-                            <TextBlock Text="Share" Foreground="{StaticResource Muted}" FontSize="13.5"/>
+                            <TextBlock Text="Privacy" Foreground="{StaticResource Muted}" FontSize="13"/>
                             <TextBlock DockPanel.Dock="Right" Text="soon" Foreground="#5A6375" FontSize="11" VerticalAlignment="Center"/>
                         </DockPanel>
                     </Border>
                 </StackPanel>
 
-                <TextBlock Grid.Row="2" Text="v0.1 · GPL-3.0" Foreground="#4E5768" FontSize="11"/>
+                <!-- Recent captures -->
+                <DockPanel Grid.Row="2" Margin="0,18,0,8">
+                    <TextBlock Text="RECENT" Foreground="{StaticResource Muted}" FontSize="10.5" FontFamily="Segoe UI Semibold"/>
+                    <TextBlock x:Name="RecentCountText" DockPanel.Dock="Right" Text="0 / 100" Foreground="#5A6375" FontSize="10.5" HorizontalAlignment="Right"/>
+                </DockPanel>
+
+                <ListBox x:Name="RecentList" Grid.Row="3" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ItemContainerStyle="{StaticResource RecentItemStyle}"
+                         SelectionChanged="RecentList_SelectionChanged"
+                         MouseRightButtonDown="RecentList_MouseRightButtonDown">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="54"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="50" Height="34" CornerRadius="5" Background="#0A0C11" ClipToBounds="True" VerticalAlignment="Center">
+                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="8,0,4,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding When}" Foreground="{StaticResource Text}" FontSize="11.5"/>
+                                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="10.5"
+                                               TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="✕" Tag="{Binding Id}" Click="DeleteRecent_Click"
+                                        Style="{StaticResource WindowButton}" Width="22" Height="22" FontSize="10"
+                                        ToolTip="Delete from library" VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock Grid.Row="4" Text="v0.1 · MIT OR Apache-2.0" Foreground="#4E5768" FontSize="11" Margin="0,10,0,0"/>
             </Grid>
         </Border>
 
@@ -86,8 +143,9 @@
                 <DockPanel Margin="22,0,8,0">
                     <TextBlock Text="Capture" Foreground="{StaticResource Muted}" FontSize="12.5" VerticalAlignment="Center"/>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button Style="{StaticResource WindowButton}" Content="—" Click="Minimize_Click"/>
-                        <Button Style="{StaticResource WindowButton}" Content="✕" Click="Close_Click"/>
+                        <Button Style="{StaticResource WindowButton}" Content="⚙" ToolTip="Settings" Click="Settings_Click"/>
+                        <Button Style="{StaticResource WindowButton}" Content="—" ToolTip="Minimize" Click="Minimize_Click"/>
+                        <Button Style="{StaticResource WindowButton}" Content="✕" ToolTip="Close to tray" Click="Close_Click"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -118,6 +176,16 @@
                             <TextBlock Text="Ctrl + Shift + F" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
+                    <Button x:Name="WindowButton" Style="{StaticResource GhostAction}" Margin="12,0,0,0" Click="WindowCapture_Click">
+                        <StackPanel>
+                            <TextBlock Text="Window" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Ctrl + Shift + W" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="DelayButton" Style="{StaticResource GhostAction}" Margin="12,0,0,0" Click="Delay_Click"
+                            Padding="14,11" FontSize="13" ToolTip="Capture delay">
+                        <TextBlock x:Name="DelayButtonText" Text="Delay: Off"/>
+                    </Button>
                 </StackPanel>
 
                 <Border Grid.Row="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="14">
@@ -142,11 +210,10 @@
 
                         <DockPanel Grid.Row="1" Margin="2,12,2,0">
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                                <Button x:Name="CopyTextButton" Style="{StaticResource GhostAction}" Content="Copy text (soon)" IsEnabled="False" Padding="14,9" FontSize="13"/>
-                                <Button x:Name="SaveButton" Style="{StaticResource GhostAction}" Content="Save PNG" Click="Save_Click" Margin="8,0,0,0" Padding="14,9" FontSize="13"/>
+                                <Button x:Name="SaveButton" Style="{StaticResource GhostAction}" Content="Save PNG" Click="Save_Click" Padding="14,9" FontSize="13"/>
                                 <Button x:Name="CopyButton" Style="{StaticResource PrimaryAction}" Content="Copy image" Click="Copy_Click" Margin="8,0,0,0" Padding="16,9" FontSize="13"/>
                             </StackPanel>
-                            <TextBlock x:Name="CaptureInfo" Text="Ready · hotkeys active while the app is open" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CaptureInfo" Text="Ready · captures are saved to your local library" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
                         </DockPanel>
                     </Grid>
                 </Border>

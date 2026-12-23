@@ -6,12 +6,16 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-Early development (v0.1 scaffold). Current prototype:
+Early development (M1 capture core). Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
-- Preview, copy image to clipboard, save as PNG
-- Global hotkeys: `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen)
+- Window capture: click-to-pick overlay (highlights the window under the cursor) and a window list in the Window menu and tray menu
+- Configurable capture delay (Off / 2 / 5 / 10 s) with an on-screen countdown
+- Preview, copy image to clipboard, save as PNG (configurable filename template)
+- Recent-captures library: every capture is auto-saved to `%LocalAppData%\PrintSync\Library` and indexed in SQLite (newest 100 kept, oldest removed first)
+- System tray icon: closing the window hides to tray; right-click for capture modes, delay, settings, show and explicit Exit
+- Global hotkeys: `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker)
 
 See the roadmap below for what comes next.
 
@@ -24,12 +28,13 @@ See the roadmap below for what comes next.
 
 ```powershell
 dotnet build PrintSync.slnx
+dotnet test PrintSync.slnx
 dotnet run --project src/PrintSync/PrintSync.csproj
 ```
 
 ## Roadmap
 
-- **M1 — Capture core:** region / full screen / window capture (click-to-pick + window list), configurable delay, system tray, recent-captures library (auto-save, max 100, SQLite index)
+- **M1 — Capture core:** done — region / full screen / window capture (click-to-pick + window list), configurable delay, system tray, recent-captures library (auto-save, max 100, SQLite index), configurable filename template
 - **M2 — Editor & privacy:** arrows, shapes, text, crop, blur/pixelate/blackout, undo, metadata stripping
 - **M3 — OCR:** pluggable `IOcrProvider`, local RapidOCR/ONNX engine (pt-PT), "Copy text", OCR search in history
 - **M4 — Export & sharing:** PNG/JPG/WebP, filename templates, generic HTTP/S3/webhook uploaders, DPAPI-protected tokens

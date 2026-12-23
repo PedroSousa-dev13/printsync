@@ -1,5 +1,8 @@
-﻿<Solution>
+<Solution>
   <Folder Name="/src/">
     <Project Path="src/PrintSync/PrintSync.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PrintSync.Tests/PrintSync.Tests.csproj" />
   </Folder>
 </Solution>

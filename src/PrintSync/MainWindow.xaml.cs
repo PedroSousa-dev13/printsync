@@ -1,12 +1,19 @@
-﻿using System.Drawing;
+﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Views;
+using Bitmap = System.Drawing.Bitmap;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
 
 namespace PrintSync;
 
@@ -18,8 +25,10 @@ public partial class MainWindow : Window
     private const uint ModNoRepeat = 0x4000;
     private const uint VkS = 0x53;
     private const uint VkF = 0x46;
+    private const uint VkW = 0x57;
     private const int HotkeyRegionId = 1;
     private const int HotkeyFullscreenId = 2;
+    private const int HotkeyWindowId = 3;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -29,13 +38,40 @@ public partial class MainWindow : Window
 
     private HwndSource? _source;
     private IntPtr _hwnd;
+    private readonly AppSettings _settings;
+    private readonly HistoryStore _history;
+    private readonly ObservableCollection<RecentItem> _recent = [];
+    private readonly TrayIconService _tray;
+
     private byte[]? _lastPng;
+    private long? _currentRecordId;
     private bool _busy;
+    private bool _exiting;
+    private bool _hiddenHintShown;
+    private bool _suppressSelection;
 
     public MainWindow()
     {
         InitializeComponent();
-        Closed += (_, _) => UnregisterHotkeys();
+
+        _settings = AppSettings.Load();
+        _history = new HistoryStore(_settings.MaxHistory);
+        RecentList.ItemsSource = _recent;
+
+        LoadRecent();
+
+        _tray = new TrayIconService(
+            show: ShowMain,
+            region: () => _ = StartRegionCaptureAsync(),
+            fullscreen: () => _ = StartFullscreenCaptureAsync(),
+            pickWindow: () => _ = StartWindowPickAsync(),
+            captureWindow: window => _ = CaptureWindowAsync(window),
+            getDelay: () => _settings.DelaySeconds,
+            setDelay: SetDelay,
+            openSettings: OpenSettings,
+            exit: ExitApp);
+
+        UpdateDelayUi();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -47,12 +83,37 @@ public partial class MainWindow : Window
         RegisterHotkeys();
     }
 
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_exiting)
+        {
+            // Close hides to tray; leaving is explicit via the tray menu.
+            e.Cancel = true;
+            Hide();
+            if (!_hiddenHintShown)
+            {
+                _hiddenHintShown = true;
+                _tray.ShowHideHintOnce();
+            }
+            return;
+        }
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        UnregisterHotkeys();
+        _tray.Dispose();
+        base.OnClosed(e);
+    }
+
     private void RegisterHotkeys()
     {
         bool region = RegisterHotKey(_hwnd, HotkeyRegionId, ModControl | ModShift | ModNoRepeat, VkS);
         bool full = RegisterHotKey(_hwnd, HotkeyFullscreenId, ModControl | ModShift | ModNoRepeat, VkF);
-        StatusText.Text = region && full
-            ? "Ready · Ctrl+Shift+S region · Ctrl+Shift+F full screen"
+        bool window = RegisterHotKey(_hwnd, HotkeyWindowId, ModControl | ModShift | ModNoRepeat, VkW);
+        StatusText.Text = region && full && window
+            ? "Ready · Ctrl+Shift+S region · Ctrl+Shift+F full screen · Ctrl+Shift+W window"
             : "Ready · some hotkeys are already in use by another app (use the buttons)";
     }
 
@@ -61,7 +122,9 @@ public partial class MainWindow : Window
         if (_hwnd == IntPtr.Zero) return;
         UnregisterHotKey(_hwnd, HotkeyRegionId);
         UnregisterHotKey(_hwnd, HotkeyFullscreenId);
+        UnregisterHotKey(_hwnd, HotkeyWindowId);
         _source?.RemoveHook(WndProc);
+        _hwnd = IntPtr.Zero;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -72,17 +135,161 @@ public partial class MainWindow : Window
             handled = true;
             if (id == HotkeyRegionId) _ = StartRegionCaptureAsync();
             else if (id == HotkeyFullscreenId) _ = StartFullscreenCaptureAsync();
+            else if (id == HotkeyWindowId) _ = StartWindowPickAsync();
         }
         return IntPtr.Zero;
+    }
+
+    // ----- Window / tray commands -----
+
+    public void ShowMain()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    public void ExitApp()
+    {
+        _exiting = true;
+        UnregisterHotkeys();
+        _tray.Dispose();
+        Application.Current.Shutdown();
+    }
+
+    private void SetDelay(int seconds)
+    {
+        if (!AppSettings.DelayChoices.Contains(seconds)) seconds = 0;
+        _settings.DelaySeconds = seconds;
+        SaveSettings();
+        UpdateDelayUi();
+    }
+
+    private void UpdateDelayUi()
+    {
+        DelayButtonText.Text = _settings.DelaySeconds == 0 ? "Delay: Off" : $"Delay: {_settings.DelaySeconds} s";
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not save settings: {ex.Message}";
+        }
+    }
+
+    public void PrepareForExit()
+    {
+        _exiting = true;
+        UnregisterHotkeys();
+    }
+
+    private void OpenSettings()
+    {
+        var dialog = new SettingsWindow(_settings.DelaySeconds, _settings.FilenameTemplate);
+        if (IsVisible)
+        {
+            dialog.Owner = this;
+        }
+        else
+        {
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+        if (dialog.ShowDialog() != true) return;
+        _settings.DelaySeconds = dialog.DelaySeconds;
+        _settings.FilenameTemplate = dialog.FilenameTemplate;
+        SaveSettings();
+        UpdateDelayUi();
+        StatusText.Text = "Settings saved";
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
+    private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
+
     private async void RegionCapture_Click(object sender, RoutedEventArgs e) => await StartRegionCaptureAsync();
 
     private async void FullscreenCapture_Click(object sender, RoutedEventArgs e) => await StartFullscreenCaptureAsync();
+
+    private void Delay_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        foreach (int seconds in AppSettings.DelayChoices)
+        {
+            var item = new Forms.ToolStripMenuItem(seconds == 0 ? "Off" : $"{seconds} seconds")
+            {
+                Checked = seconds == _settings.DelaySeconds
+            };
+            int value = seconds;
+            item.Click += (_, _) => SetDelay(value);
+            menu.Items.Add(item);
+        }
+
+        Point origin = DelayButton.TranslatePoint(new Point(0, DelayButton.ActualHeight), this);
+        Point screen = PointToScreen(origin);
+        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    }
+
+    private void WindowCapture_Click(object sender, RoutedEventArgs e)
+    {
+        List<WindowInfo> windows;
+        try
+        {
+            windows = WindowCapture.GetWindows();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not list windows: {ex.Message}";
+            return;
+        }
+
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        var pick = new Forms.ToolStripMenuItem("Pick a window with the mouse...")
+        {
+            Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold)
+        };
+        pick.Click += (_, _) => _ = StartWindowPickAsync();
+        menu.Items.Add(pick);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        if (windows.Count == 0)
+        {
+            menu.Items.Add(new Forms.ToolStripMenuItem("(no capturable windows)") { Enabled = false });
+        }
+        else
+        {
+            foreach (var window in windows.Take(30))
+            {
+                var item = new Forms.ToolStripMenuItem(Shorten(window.Title, 60));
+                item.Click += (_, _) => _ = CaptureWindowAsync(window);
+                menu.Items.Add(item);
+            }
+        }
+
+        var p = PointToScreen(new Point(0, WindowButton.ActualHeight + 44));
+        menu.Show(new Drawing.Point((int)p.X, (int)p.Y));
+    }
+
+    private static string Shorten(string text, int max)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "(untitled)";
+        text = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        return text.Length <= max ? text : text[..(max - 1)] + "…";
+    }
+
+    // ----- Capture flows -----
+
+    private Task RunDelayAsync() =>
+        _settings.DelaySeconds > 0 ? CountdownWindow.RunAsync(_settings.DelaySeconds) : Task.CompletedTask;
 
     private async Task StartRegionCaptureAsync()
     {
@@ -91,23 +298,23 @@ public partial class MainWindow : Window
         try
         {
             Hide();
-            await Task.Delay(140);
+            await RunDelayAsync();
             using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
             BitmapSource bitmapSource = ScreenCapture.ToBitmapSource(screen);
-            Show();
 
             var overlay = new CaptureOverlay(bitmapSource);
             bool? ok = overlay.ShowDialog();
             if (ok == true && overlay.SelectedPixelRect is Int32Rect pxRect)
             {
                 using Bitmap cropped = ScreenCapture.Crop(screen, pxRect);
-                SetCapture(cropped, "Region captured");
+                SetCapture(cropped, "Region", "");
             }
+            ShowMain();
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Capture failed: {ex.Message}";
-            if (!IsVisible) Show();
+            ShowMain();
         }
         finally
         {
@@ -122,15 +329,15 @@ public partial class MainWindow : Window
         try
         {
             Hide();
-            await Task.Delay(140);
+            await RunDelayAsync();
             using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
-            Show();
-            SetCapture(screen, "Full screen captured");
+            SetCapture(screen, "Full screen", "");
+            ShowMain();
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Capture failed: {ex.Message}";
-            if (!IsVisible) Show();
+            ShowMain();
         }
         finally
         {
@@ -138,19 +345,107 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetCapture(Bitmap bmp, string message)
+    private async Task StartWindowPickAsync()
     {
-        _lastPng = ScreenCapture.ToPng(bmp);
-        PreviewImage.Source = ScreenCapture.FromPng(_lastPng);
-        EmptyState.Visibility = Visibility.Collapsed;
-        CaptureInfo.Text = $"{bmp.Width} × {bmp.Height} px · PNG";
-        StatusText.Text = message;
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            if (IsVisible) Hide();
+            await Task.Delay(140);
 
+            var windows = WindowCapture.GetWindows();
+            var overlay = new WindowPickOverlay(windows);
+            bool? ok = overlay.ShowDialog();
+            WindowInfo? selected = overlay.SelectedWindow;
+            if (ok != true || selected is null)
+            {
+                ShowMain();
+                return;
+            }
+
+            await RunDelayAsync();
+            if (IsVisible) Hide();
+            using Bitmap bmp = WindowCapture.Capture(selected);
+            SetCapture(bmp, "Window", selected.Title);
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Capture failed: {ex.Message}";
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CaptureWindowAsync(WindowInfo window)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            if (IsVisible) Hide();
+            await RunDelayAsync();
+            using Bitmap bmp = WindowCapture.Capture(window);
+            SetCapture(bmp, "Window", window.Title);
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Capture failed: {ex.Message}";
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // ----- Preview, clipboard, save -----
+
+    private void SetCapture(Bitmap bmp, string mode, string title)
+    {
+        byte[] png = ScreenCapture.ToPng(bmp);
+        string info = $"{bmp.Width} × {bmp.Height} px · PNG · {mode}";
+        string status = $"{mode} captured · auto-saved to library";
+
+        try
+        {
+            CaptureRecord record = _history.Add(png, bmp.Width, bmp.Height, mode, title);
+            _currentRecordId = record.Id;
+            _recent.Insert(0, new RecentItem(record));
+            while (_recent.Count > _settings.MaxHistory) _recent.RemoveAt(_recent.Count - 1);
+            RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
+
+            _suppressSelection = true;
+            RecentList.SelectedIndex = 0;
+            _suppressSelection = false;
+        }
+        catch (Exception ex)
+        {
+            status = $"{mode} captured · library save failed: {ex.Message}";
+        }
+
+        PresentPng(png, info, status);
+    }
+
+    private void PresentPng(byte[] png, string info, string status)
+    {
+        _lastPng = png;
+        PreviewImage.Source = ScreenCapture.FromPng(png);
+        EmptyState.Visibility = Visibility.Collapsed;
+        CaptureInfo.Text = info;
+        StatusText.Text = status;
         CopyButton.IsEnabled = true;
         SaveButton.IsEnabled = true;
     }
 
-    private void Copy_Click(object sender, RoutedEventArgs e)
+    private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();
+
+    private void CopyCurrent()
     {
         if (_lastPng is null) return;
         try
@@ -171,7 +466,7 @@ public partial class MainWindow : Window
         {
             Title = "Save capture",
             Filter = "PNG image (*.png)|*.png",
-            FileName = $"PrintSync_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png"
+            FileName = _settings.BuildFileName(DateTime.Now) + ".png"
         };
         if (dialog.ShowDialog(this) != true) return;
         try
@@ -182,6 +477,182 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = $"Save failed: {ex.Message}";
+        }
+    }
+
+    // ----- Recent library -----
+
+    private void LoadRecent()
+    {
+        try
+        {
+            _recent.Clear();
+            foreach (CaptureRecord record in _history.GetRecent(_settings.MaxHistory))
+                _recent.Add(new RecentItem(record));
+            RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not load library: {ex.Message}";
+        }
+    }
+
+    private void RecentList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelection) return;
+        if (RecentList.SelectedItem is not RecentItem item) return;
+
+        try
+        {
+            byte[] png = File.ReadAllBytes(item.FilePath);
+            _currentRecordId = item.Id;
+            string info = $"{item.Width} × {item.Height} px · PNG · {item.Mode}";
+            PresentPng(png, info, $"Opened from library · {item.Timestamp.ToLocalTime():HH:mm:ss}");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not open capture: {ex.Message}";
+        }
+    }
+
+    private void RecentList_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source)
+        {
+            var container = ItemsControl.ContainerFromElement(RecentList, source) as ListBoxItem;
+            if (container is not null) container.IsSelected = true;
+        }
+
+        if (RecentList.SelectedItem is not RecentItem item) return;
+
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        var copy = new Forms.ToolStripMenuItem("Copy image") { Enabled = _lastPng is not null };
+        copy.Click += (_, _) => CopyCurrent();
+        menu.Items.Add(copy);
+
+        var openFolder = new Forms.ToolStripMenuItem("Show in Explorer");
+        openFolder.Click += (_, _) => RevealInExplorer(item.FilePath);
+        menu.Items.Add(openFolder);
+
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        var delete = new Forms.ToolStripMenuItem("Delete from library");
+        delete.Click += (_, _) => DeleteRecent(item);
+        menu.Items.Add(delete);
+
+        menu.Show(Forms.Cursor.Position);
+    }
+
+    private void DeleteRecent_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: long id })
+        {
+            var item = _recent.FirstOrDefault(r => r.Id == id);
+            if (item is not null) DeleteRecent(item);
+        }
+    }
+
+    private void DeleteRecent(RecentItem item)
+    {
+        try
+        {
+            _history.Delete(item.Id);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not delete capture: {ex.Message}";
+            return;
+        }
+
+        _suppressSelection = true;
+        _recent.Remove(item);
+        RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
+        _suppressSelection = false;
+
+        if (_currentRecordId == item.Id)
+        {
+            _currentRecordId = null;
+            if (_recent.Count > 0)
+            {
+                _suppressSelection = false;
+                RecentList.SelectedIndex = 0;
+            }
+            else
+            {
+                _lastPng = null;
+                PreviewImage.Source = null;
+                EmptyState.Visibility = Visibility.Visible;
+                CaptureInfo.Text = "Ready · captures are saved to your local library";
+                CopyButton.IsEnabled = false;
+                SaveButton.IsEnabled = false;
+            }
+        }
+        StatusText.Text = "Capture deleted from library";
+    }
+
+    private static void RevealInExplorer(string filePath)
+    {
+        try
+        {
+            if (File.Exists(filePath))
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{filePath}\"");
+            else if (Directory.Exists(AppSettings.DataDirectory))
+                System.Diagnostics.Process.Start("explorer.exe", $"\"{AppSettings.DataDirectory}\"");
+        }
+        catch
+        {
+            // Explorer launch is best-effort.
+        }
+    }
+
+    private sealed class RecentItem
+    {
+        private ImageSource? _thumbnail;
+
+        public RecentItem(CaptureRecord record)
+        {
+            Id = record.Id;
+            FilePath = record.FilePath;
+            Width = record.Width;
+            Height = record.Height;
+            Mode = record.Mode;
+            Title = record.Title;
+            Timestamp = record.Timestamp;
+            When = record.Timestamp.ToLocalTime().ToString("HH:mm:ss · dd MMM");
+            Detail = string.IsNullOrWhiteSpace(record.Title)
+                ? $"{record.Mode} · {record.Width} × {record.Height}"
+                : $"{record.Mode} · {record.Title}";
+        }
+
+        public long Id { get; }
+        public string FilePath { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public string Mode { get; }
+        public string Title { get; }
+        public DateTimeOffset Timestamp { get; }
+        public string When { get; }
+        public string Detail { get; }
+
+        public ImageSource? Thumbnail => _thumbnail ??= LoadThumbnail(FilePath);
+
+        private static ImageSource? LoadThumbnail(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.DecodePixelWidth = 120;
+                image.UriSource = new Uri(path, UriKind.Absolute);
+                image.EndInit();
+                image.Freeze();
+                return image;
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 }
