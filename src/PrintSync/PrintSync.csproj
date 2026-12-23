@@ -10,9 +10,9 @@
     <ApplicationIcon>Assets\PrintSync.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <StartupObject>PrintSync.Program</StartupObject>
-    <Version>1.3.0</Version>
-    <AssemblyVersion>1.3.0.0</AssemblyVersion>
-    <FileVersion>1.3.0.0</FileVersion>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
     <Product>PrintSync</Product>
     <Company>PrintSync</Company>
     <Description>Fast local-first screenshot capture, editing, OCR and sharing tool.</Description>
@@ -53,7 +53,8 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="RapidOcrNet" Version="4.2.0" />
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
-    <PackageReference Include="System.Drawing.Common" Version="11.0.1" />
+    <!-- System.Drawing.Common is provided by the WindowsDesktop shared framework (10.0.x);
+         referencing an 11.x package pulls a mismatched System.Private.Windows.Core into the app. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
   </ItemGroup>
 

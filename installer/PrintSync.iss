@@ -1,11 +1,11 @@
 ; PrintSync — Inno Setup 6 installer script
 ; Build from repo root with:
-;   iscc /DMyAppVersion=1.3.0 installer\PrintSync.iss
+;   iscc /DMyAppVersion=1.4.0 installer\PrintSync.iss
 ; Expects a self-contained publish at publish\win-x64 (see scripts\build-release.ps1).
 
 #define MyAppName "PrintSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.0"
+  #define MyAppVersion "1.4.0"
 #endif
 #define MyAppPublisher "PrintSync"
 #define MyAppExeName "PrintSync.exe"
@@ -16,6 +16,11 @@ AppId={{8F2C9D14-7B3A-4E52-9C61-2D4A5E8B1F30}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoProductName={#MyAppName}
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription={#MyAppName} Installer
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes

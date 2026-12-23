@@ -188,6 +188,19 @@ public sealed class SelectionSession
         _activeHandle = SelectionHandle.None;
     }
 
+    /// <summary>Places an exact rectangle (e.g. Fixed Size preset) clamped inside image bounds in Adjusting state.</summary>
+    public void SetSelection(Rectangle rect)
+    {
+        int w = Math.Clamp(rect.Width, 1, _bounds.Width);
+        int h = Math.Clamp(rect.Height, 1, _bounds.Height);
+        int x = Math.Clamp(rect.X, _bounds.Left, _bounds.Right - w);
+        int y = Math.Clamp(rect.Y, _bounds.Top, _bounds.Bottom - h);
+        Selection = new Rectangle(x, y, w, h);
+        State = SelectionState.Adjusting;
+        _mode = DragMode.None;
+        _activeHandle = SelectionHandle.None;
+    }
+
     /// <summary>
     /// Keyboard adjustment (works in Dragging and Adjusting): arrows move by (dx, dy);
     /// Ctrl+Arrows resize the right/bottom edge by (dx, dy). Clamped to bounds and minimum size.

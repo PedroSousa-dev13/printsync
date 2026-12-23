@@ -61,6 +61,70 @@ public sealed class AppSettings
     /// <summary>Load window thumbnails asynchronously in the Window picker menus.</summary>
     public bool ShowWindowThumbnails { get; set; } = true;
 
+    // ----- M12: post-capture pipeline, smart names, clipboard, toast and tray -----
+
+    public const string PostModePreview = "preview";
+    public const string PostModePicker = "picker";
+    public const string PostModeAuto = "auto";
+
+    public const string FilePolicyAutoRename = "auto_rename";
+    public const string FilePolicyOverwrite = "overwrite";
+    public const string FilePolicyAsk = "ask";
+
+    public static readonly string[] KnownPostDestinationIds =
+        ["open_editor", "save_direct", "save_as", "copy_image", "copy_ocr", "copy_path", "upload"];
+
+    public static readonly string[] SupportedTrayActions =
+        ["context_menu", "show_main", "capture_region", "capture_last_region", "capture_window_pick",
+         "capture_fullscreen", "capture_clipboard", "open_last_in_explorer", "open_last_in_editor",
+         "open_settings", "none"];
+
+    /// <summary>Post-capture behavior: "preview" (main window), "picker" (popup near cursor) or "auto" (AutoPostDestinations).</summary>
+    public string PostCaptureMode { get; set; } = PostModePreview;
+
+    /// <summary>Ordered destination IDs executed sequentially when PostCaptureMode is "auto".</summary>
+    public List<string> AutoPostDestinations { get; set; } = ["copy_image", "save_direct"];
+
+    /// <summary>Keep a safety copy in the local Library regardless of post-capture destination (independent of Desktop saves).</summary>
+    public bool SaveToLibrary { get; set; } = true;
+
+    /// <summary>User's export directory for SaveDirect and default SaveAs folder. Empty falls back to Desktop.</summary>
+    public string OutputDirectory { get; set; } = "";
+
+    public string LastExportDirectory { get; set; } = "";
+    public string LastExportedFilePath { get; set; } = "";
+    public bool CopyPathToClipboardOnSave { get; set; }
+
+    /// <summary>Existing file policy for SaveDirect: "auto_rename" (default), "overwrite" or "ask".</summary>
+    public string OutputFileIfExists { get; set; } = FilePolicyAutoRename;
+
+    public bool CleanWindowTitles { get; set; } = true;
+    public List<TitleFixRule> TitleFixRules { get; set; } = PrintSync.Services.TitleFixRules.Defaults();
+
+    /// <summary>Formats placed on the clipboard by copy_image: subset of "PNG", "DIB", "HTML".</summary>
+    public List<string> ClipboardFormats { get; set; } = ["PNG", "DIB"];
+
+    public bool ShowToastNotifications { get; set; } = true;
+    public int NotificationTimeoutSeconds { get; set; } = 6;
+    public string NotificationClickAction { get; set; } = "open_in_explorer";
+    public bool PlayCameraSound { get; set; }
+
+    /// <summary>"" or "default" uses a soft system sound; otherwise a path to a .wav file.</summary>
+    public string NotificationSoundPath { get; set; } = "";
+
+    public string TrayLeftClickAction { get; set; } = "show_main";
+    public string TrayDoubleClickAction { get; set; } = "none";
+    public int WindowMenuMaxTitleLength { get; set; } = 56;
+
+    /// <summary>Fixed size presets as "WxH" strings (up to 9, selectable with keys 1-9).</summary>
+    public List<string> FixedSizes { get; set; } = Capture.FixedSizePreset.Defaults.ToList();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string EffectiveOutputDirectory =>
+        string.IsNullOrWhiteSpace(OutputDirectory)
+            ? Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
+            : OutputDirectory;
+
     public string FilenameTemplate { get; set; } = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
 
     /// <summary>Persisted value used for the {counter} token in filename templates (always &gt;= 1).</summary>
@@ -116,6 +180,64 @@ public sealed class AppSettings
     public int PrintScreenOriginalValue { get; set; }
 
     public static readonly int[] DelayChoices = [0, 2, 5, 10];
+    public static readonly int[] TrayDelayChoices = [0, 1, 2, 3, 5, 10];
+
+    public static string NormalizePostCaptureMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        PostModePicker => PostModePicker,
+        PostModeAuto => PostModeAuto,
+        _ => PostModePreview
+    };
+
+    public static string NormalizeTrayAction(string? action, string fallback = "none") =>
+        !string.IsNullOrWhiteSpace(action) && SupportedTrayActions.Contains(action.Trim().ToLowerInvariant(), StringComparer.Ordinal)
+            ? action.Trim().ToLowerInvariant()
+            : fallback;
+
+    public static string NormalizeNotificationClickAction(string? action) => action?.Trim().ToLowerInvariant() switch
+    {
+        "open_in_editor" => "open_in_editor",
+        "none" => "none",
+        _ => "open_in_explorer"
+    };
+
+    public static string NormalizeFilePolicy(string? policy) => OutputPathResolver.NormalizePolicy(policy);
+
+    public static List<string> NormalizeClipboardFormats(IEnumerable<string>? formats)
+    {
+        var result = new List<string>();
+        if (formats is not null)
+        {
+            foreach (string? f in formats)
+            {
+                string? mapped = f?.Trim().ToUpperInvariant() switch
+                {
+                    "PNG" => "PNG",
+                    "DIB" or "BITMAP" => "DIB",
+                    "HTML" or "HTMLDATAURL" => "HTML",
+                    _ => null
+                };
+                if (mapped is not null && !result.Contains(mapped)) result.Add(mapped);
+            }
+        }
+        return result.Count > 0 ? result : ["PNG", "DIB"];
+    }
+
+    public static List<string> NormalizeAutoPostDestinations(IEnumerable<string>? ids)
+    {
+        var result = new List<string>();
+        if (ids is not null)
+        {
+            foreach (string? id in ids)
+            {
+                string? clean = id?.Trim().ToLowerInvariant();
+                if (clean is not null && KnownPostDestinationIds.Contains(clean) && !result.Contains(clean))
+                    result.Add(clean);
+                if (result.Count >= 16) break;
+            }
+        }
+        return result;
+    }
 
     public static string NormalizePrintScreenAction(string? action) => action switch
     {
@@ -212,6 +334,21 @@ public sealed class AppSettings
                     loaded.S3SecretKeyProtected ??= "";
                     loaded.S3KeyPrefix ??= "";
                     loaded.S3PublicBaseUrl ??= "";
+                    loaded.PostCaptureMode = NormalizePostCaptureMode(loaded.PostCaptureMode);
+                    loaded.AutoPostDestinations = NormalizeAutoPostDestinations(loaded.AutoPostDestinations);
+                    loaded.OutputDirectory ??= "";
+                    loaded.LastExportDirectory ??= "";
+                    loaded.LastExportedFilePath ??= "";
+                    loaded.OutputFileIfExists = NormalizeFilePolicy(loaded.OutputFileIfExists);
+                    loaded.TitleFixRules = global::PrintSync.Services.TitleFixRules.NormalizeList(loaded.TitleFixRules);
+                    loaded.ClipboardFormats = NormalizeClipboardFormats(loaded.ClipboardFormats);
+                    loaded.NotificationTimeoutSeconds = Math.Clamp(loaded.NotificationTimeoutSeconds, 2, 60);
+                    loaded.NotificationClickAction = NormalizeNotificationClickAction(loaded.NotificationClickAction);
+                    loaded.NotificationSoundPath ??= "";
+                    loaded.TrayLeftClickAction = NormalizeTrayAction(loaded.TrayLeftClickAction, "show_main");
+                    loaded.TrayDoubleClickAction = NormalizeTrayAction(loaded.TrayDoubleClickAction, "none");
+                    loaded.WindowMenuMaxTitleLength = Math.Clamp(loaded.WindowMenuMaxTitleLength, 20, 200);
+                    loaded.FixedSizes = Capture.FixedSizePreset.NormalizeStrings(loaded.FixedSizes);
                     return loaded;
                 }
             }
@@ -244,37 +381,22 @@ public sealed class AppSettings
         }
     }
 
-    private static readonly Regex CounterTokenRegex = new(
-        @"\{counter(?::(?<zeros>0+))?\}",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
     /// <summary>
     /// Expands the filename template into a concrete file name without extension.
     /// Uses <see cref="FilenameCounter"/> for {counter} (or {counter:000}). When advanceCounter
     /// is true, increments FilenameCounter in memory only — callers persist with Save() after
     /// the file has actually been written so cancelled dialogs never burn counter numbers.
     /// </summary>
-    public string BuildFileName(DateTime now, bool advanceCounter = false)
+    public string BuildFileName(DateTime now, bool advanceCounter = false) =>
+        BuildFileName(new FilenameContext { Now = now, Counter = Math.Max(1, FilenameCounter) }, advanceCounter);
+
+    public string BuildFileName(FilenameContext ctx, bool advanceCounter = false)
     {
-        int currentCounter = Math.Max(1, FilenameCounter);
-        string expanded = CounterTokenRegex.Replace(FilenameTemplate, match =>
-        {
-            Group zeros = match.Groups["zeros"];
-            return zeros.Success && zeros.Value.Length > 0
-                ? currentCounter.ToString(new string('0', zeros.Value.Length), CultureInfo.InvariantCulture)
-                : currentCounter.ToString(CultureInfo.InvariantCulture);
-        });
-
-        string name = expanded
-            .Replace("{yyyy-MM-dd_HH-mm-ss}", now.ToString("yyyy-MM-dd_HH-mm-ss"))
-            .Replace("{yyyy-MM-dd}", now.ToString("yyyy-MM-dd"))
-            .Replace("{HH-mm-ss}", now.ToString("HH-mm-ss"))
-            .Replace("{yyyy}", now.ToString("yyyy"));
-        foreach (char c in Path.GetInvalidFileNameChars())
-            name = name.Replace(c, '_');
-
+        int currentCounter = Math.Max(1, ctx.Counter);
+        string name = PrintSync.Services.FilenameTemplate.Expand(
+            FilenameTemplate, ctx with { Counter = currentCounter }, TitleFixRules, CleanWindowTitles);
         if (advanceCounter) FilenameCounter = currentCounter + 1;
-        return string.IsNullOrWhiteSpace(name) ? $"PrintSync_{now:yyyy-MM-dd_HH-mm-ss}" : name;
+        return name;
     }
 
     /// <summary>Increments FilenameCounter in memory after a file using the template was written.</summary>
@@ -283,7 +405,6 @@ public sealed class AppSettings
         FilenameCounter = Math.Max(1, FilenameCounter) + 1;
     }
 
-    /// <summary>True when the configured template includes a {counter} or {counter:000} token.</summary>
-    public bool TemplateUsesCounter =>
-        FilenameTemplate is not null && CounterTokenRegex.IsMatch(FilenameTemplate);
+    /// <summary>True when the configured template includes a counter token ({counter}, {counter:000}, ${NUM}).</summary>
+    public bool TemplateUsesCounter => PrintSync.Services.FilenameTemplate.UsesCounter(FilenameTemplate);
 }

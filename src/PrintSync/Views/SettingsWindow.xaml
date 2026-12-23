@@ -58,7 +58,7 @@
                 <TextBlock Text="{local:Loc Settings_Title}" FontFamily="Segoe UI Semibold" FontSize="18" VerticalAlignment="Center"/>
             </DockPanel>
 
-            <TabControl Grid.Row="2" Margin="0,14,0,0" Background="Transparent" BorderThickness="0">
+            <TabControl x:Name="SettingsTabs" Grid.Row="2" Margin="0,14,0,0" Background="Transparent" BorderThickness="0">
                 <!-- 1. General -->
                 <TabItem Header="{local:Loc Settings_TabGeneral}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -87,6 +87,12 @@
 
                             <Button Style="{StaticResource GhostAction}" HorizontalAlignment="Left" Margin="0,18,0,0"
                                     Content="{local:Loc Settings_ReopenOnboarding}" Click="Onboarding_Click" Padding="14,8" FontSize="12"/>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_ImportGreenshot}" Style="{StaticResource FieldLabel}" Margin="0,18,0,8"/>
+                            <Button Style="{StaticResource GhostAction}" HorizontalAlignment="Left"
+                                    Content="{local:Loc Settings_ImportGreenshot}" Click="ImportGreenshot_Click" Padding="14,8" FontSize="12.5"/>
+                            <TextBlock Text="{local:Loc Settings_ImportGreenshotHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
@@ -171,6 +177,10 @@
                                 <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Remove}" Click="RemoveWindowRule_Click" Padding="10,4" FontSize="12" Margin="6,0,0,0"/>
                             </WrapPanel>
 
+                            <TextBlock Text="{local:Loc Settings_FixedSizes}" Style="{StaticResource FieldLabel}" Margin="0,16,0,8"/>
+                            <TextBox x:Name="FixedSizesBox"/>
+                            <TextBlock Text="{local:Loc Settings_FixedSizesHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
                             <TextBlock Text="{local:Loc Settings_GifDuration}" Style="{StaticResource FieldLabel}" Margin="0,18,0,8"/>
                             <StackPanel Orientation="Horizontal">
@@ -232,6 +242,99 @@
                     </ScrollViewer>
                 </TabItem>
 
+                <!-- 3b. Post-capture (M12) -->
+                <TabItem Header="{local:Loc Settings_TabPostCapture}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="4,8,8,12">
+                            <TextBlock Text="{local:Loc Settings_PostCaptureMode}" Style="{StaticResource FieldLabel}" Margin="0,2,0,8"/>
+                            <ComboBox x:Name="PostCaptureModeBox" Width="380" HorizontalAlignment="Left">
+                                <ComboBoxItem x:Name="PostItemPreview" Tag="preview"/>
+                                <ComboBoxItem x:Name="PostItemPicker" Tag="picker"/>
+                                <ComboBoxItem x:Name="PostItemAuto" Tag="auto"/>
+                            </ComboBox>
+                            <TextBlock Text="{local:Loc Settings_PostCaptureModeHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="{local:Loc Settings_AutoPostDests}" Style="{StaticResource FieldLabel}" Margin="0,16,0,8"/>
+                            <ListBox x:Name="AutoPostList" Height="86" Background="#0E1118" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="AutoPostAvailableBox" Width="210" Margin="0,0,8,4" SelectedIndex="0"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Add}" Click="AddAutoDest_Click" Padding="10,4" FontSize="12"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc AutoDest_Up}" Click="MoveAutoDestUp_Click" Padding="10,4" FontSize="12" Margin="6,0,0,0"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Remove}" Click="RemoveAutoDest_Click" Padding="10,4" FontSize="12" Margin="6,0,0,0"/>
+                            </WrapPanel>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <CheckBox x:Name="SaveToLibraryToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_SaveToLibrary}" Margin="0,12,0,4"/>
+                            <TextBlock Text="{local:Loc Settings_SaveToLibraryHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="{local:Loc Settings_OutputDirectory}" Style="{StaticResource FieldLabel}" Margin="0,16,0,8"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostAction}" Content="{local:Loc Import_Browse}" Click="BrowseOutputDir_Click" Padding="12,6" FontSize="12" Margin="8,0,0,0"/>
+                                <TextBox x:Name="OutputDirectoryBox" VerticalContentAlignment="Center"/>
+                            </DockPanel>
+
+                            <WrapPanel Margin="0,10,0,0">
+                                <TextBlock Text="{local:Loc Import_FilePolicy}" Foreground="{StaticResource Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                                <ComboBox x:Name="FilePolicyBox" Width="190" Margin="0,0,0,4">
+                                    <ComboBoxItem x:Name="PolicyAutoRenameItem" Tag="auto_rename"/>
+                                    <ComboBoxItem x:Name="PolicyOverwriteItem" Tag="overwrite"/>
+                                    <ComboBoxItem x:Name="PolicyAskItem" Tag="ask"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <CheckBox x:Name="CopyPathOnSaveToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Import_CopyPathOnSave}" Margin="0,8,0,4"/>
+
+                            <TextBlock Text="{local:Loc Settings_ClipboardFormats}" Style="{StaticResource FieldLabel}" Margin="0,14,0,8"/>
+                            <WrapPanel>
+                                <CheckBox x:Name="ClipFormatPng" Content="PNG" Foreground="{StaticResource Text}" Margin="0,0,16,4"/>
+                                <CheckBox x:Name="ClipFormatDib" Content="DIB" Foreground="{StaticResource Text}" Margin="0,0,16,4"/>
+                                <CheckBox x:Name="ClipFormatHtml" Content="HTML" Foreground="{StaticResource Text}" Margin="0,0,0,4"/>
+                            </WrapPanel>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_TitleFixSection}" Style="{StaticResource FieldLabel}" Margin="0,14,0,8"/>
+                            <CheckBox x:Name="CleanWindowTitlesToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_CleanWindowTitles}"/>
+                            <ListBox x:Name="TitleFixRulesList" Height="76" Background="#0E1118" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}" Margin="0,8,0,8"/>
+                            <WrapPanel>
+                                <TextBox x:Name="TitleFixPatternBox" Width="200" Margin="0,0,6,4" Tag="regex"/>
+                                <TextBox x:Name="TitleFixReplacementBox" Width="130" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Add}" Click="AddTitleFix_Click" Padding="10,4" FontSize="12"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Rule_Remove}" Click="RemoveTitleFix_Click" Padding="10,4" FontSize="12" Margin="6,0,0,0"/>
+                                <Button Style="{StaticResource GhostAction}" Content="{local:Loc TitleFix_Reset}" Click="ResetTitleFix_Click" Padding="10,4" FontSize="12" Margin="6,0,0,0"/>
+                            </WrapPanel>
+                            <TextBlock Text="{local:Loc Settings_TitleFixPreviewLabel}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,6,0,4"/>
+                            <TextBox x:Name="TitlePreviewInputBox" TextChanged="TitlePreview_Changed"/>
+                            <TextBlock x:Name="TitlePreviewResultText" Foreground="{StaticResource Accent}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_ToastSection}" Style="{StaticResource FieldLabel}" Margin="0,14,0,8"/>
+                            <CheckBox x:Name="ShowToastToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_ShowToast}"/>
+                            <WrapPanel Margin="0,10,0,0">
+                                <TextBlock Text="{local:Loc Settings_ToastTimeout}" Foreground="{StaticResource Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,4"/>
+                                <TextBox x:Name="NotificationTimeoutBox" Width="56" Margin="0,0,14,4"/>
+                                <ComboBox x:Name="NotificationClickBox" Width="210" Margin="0,0,0,4">
+                                    <ComboBoxItem Tag="open_in_explorer" Content="{local:Loc ToastClick_Explorer}"/>
+                                    <ComboBoxItem Tag="open_in_editor" Content="{local:Loc ToastClick_Editor}"/>
+                                    <ComboBoxItem Tag="none" Content="{local:Loc ToastClick_None}"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <CheckBox x:Name="PlayCameraSoundToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_PlayCameraSound}" Margin="0,8,0,4"/>
+                            <TextBox x:Name="NotificationSoundBox" Margin="0,4,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_NotificationSoundHint}" Foreground="{StaticResource Dim}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
+
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_TrayClicksSection}" Style="{StaticResource FieldLabel}" Margin="0,14,0,8"/>
+                            <WrapPanel Margin="0,0,0,6">
+                                <TextBlock Text="{local:Loc Import_TrayLeft}" Foreground="{StaticResource Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                                <ComboBox x:Name="TrayLeftActionBox" Width="230" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <WrapPanel>
+                                <TextBlock Text="{local:Loc Import_TrayDouble}" Foreground="{StaticResource Text}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                                <ComboBox x:Name="TrayDoubleActionBox" Width="230" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
                 <!-- 4. Library -->
                 <TabItem Header="{local:Loc Settings_TabLibrary}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -246,6 +349,8 @@
                                     <ComboBoxItem Content="500"/>
                                 </ComboBox>
                             </DockPanel>
+                            <TextBlock x:Name="LibraryDiskUsageText" Foreground="{StaticResource Accent}" FontSize="12" Margin="0,10,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_LibraryVsOutputHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,10,0,0" TextWrapping="Wrap"/>
                             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                                 <Button Style="{StaticResource GhostAction}" Content="{local:Loc Settings_OpenLibrary}" Click="OpenLibrary_Click" Padding="14,8" FontSize="12.5"/>
                             </StackPanel>
@@ -265,11 +370,14 @@
                                 <RadioButton x:Name="RModeFull" Style="{StaticResource ChipRadio}" Content="{local:Loc Action_Fullscreen}" GroupName="RecipeMode"/>
                                 <RadioButton x:Name="RModeWindow" Style="{StaticResource ChipRadio}" Content="{local:Loc Action_Window}" GroupName="RecipeMode"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <WrapPanel Margin="0,8,0,0">
                                 <RadioButton x:Name="PostPreview" Style="{StaticResource ChipRadio}" Content="{local:Loc Post_Preview}" GroupName="RecipePost"/>
                                 <RadioButton x:Name="PostCopy" Style="{StaticResource ChipRadio}" Content="{local:Loc Post_Copy}" GroupName="RecipePost"/>
                                 <RadioButton x:Name="PostEdit" Style="{StaticResource ChipRadio}" Content="{local:Loc Post_Edit}" GroupName="RecipePost"/>
-                            </StackPanel>
+                                <RadioButton x:Name="PostPicker" Style="{StaticResource ChipRadio}" Content="{local:Loc PostMode_Picker}" GroupName="RecipePost"/>
+                                <RadioButton x:Name="PostSaveDirect" Style="{StaticResource ChipRadio}" Content="{local:Loc Dest_SaveDirect}" GroupName="RecipePost"/>
+                                <RadioButton x:Name="PostUpload" Style="{StaticResource ChipRadio}" Content="{local:Loc Dest_Upload}" GroupName="RecipePost"/>
+                            </WrapPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <Button Style="{StaticResource GhostAction}" Content="{local:Loc Settings_AddRecipe}" Click="AddRecipe_Click" Padding="14,7" FontSize="12.5"/>
                                 <Button Style="{StaticResource GhostAction}" Content="{local:Loc Settings_RemoveRecipe}" Click="RemoveRecipe_Click" Padding="14,7" FontSize="12.5" Margin="8,0,0,0"/>

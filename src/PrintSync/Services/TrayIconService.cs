@@ -5,79 +5,72 @@ using Forms = System.Windows.Forms;
 
 namespace PrintSync.Services;
 
+/// <summary>Named actions for the tray icon so callbacks are never swapped by positional mistakes.</summary>
+public sealed record TrayActions
+{
+    public Action ShowMain { get; init; } = static () => { };
+    public Func<Task> Region { get; init; } = static () => Task.CompletedTask;
+    public Func<Task> LastRegion { get; init; } = static () => Task.CompletedTask;
+    public Func<Task> Fullscreen { get; init; } = static () => Task.CompletedTask;
+    public Func<Task> PickWindow { get; init; } = static () => Task.CompletedTask;
+    public Action<WindowInfo> CaptureWindow { get; init; } = static _ => { };
+    public Func<Task> ActiveWindow { get; init; } = static () => Task.CompletedTask;
+    public Action<ScreenPreset, int> CapturePreset { get; init; } = static (_, _) => { };
+    public Action<int> FixedSize { get; init; } = static _ => { };
+    public Func<Task> Scrolling { get; init; } = static () => Task.CompletedTask;
+    public Func<Task> RecordGif { get; init; } = static () => Task.CompletedTask;
+    public Func<Task> ClipboardImage { get; init; } = static () => Task.CompletedTask;
+    public Action OpenImageFile { get; init; } = static () => { };
+    public Action<CaptureRecipe> RunRecipe { get; init; } = static _ => { };
+    public Action ManageRecipes { get; init; } = static () => { };
+    public Action OpenLastInExplorer { get; init; } = static () => { };
+    public Action OpenLastInEditor { get; init; } = static () => { };
+    public Action QuickPreferences { get; init; } = static () => { };
+    public Action OpenSettings { get; init; } = static () => { };
+    public Action<int> SetDelay { get; init; } = static _ => { };
+    public Action<string> SetPostCaptureMode { get; init; } = static _ => { };
+    public Action<bool> SetCaptureCursor { get; init; } = static _ => { };
+    public Action Exit { get; init; } = static () => { };
+}
+
 /// <summary>
-/// System tray icon and context menu. The menu is rebuilt every time it opens so the
-/// window list, monitor presets, cursor toggle, delay radios and settings are always current.
+/// System tray icon v2: full context menu rebuilt on open with current settings, monitor/halves presets,
+/// fixed-size presets, recipes, post-capture mode radios, delay, cursor checkbox and configurable
+/// left / double-click actions with a timer disambiguating single vs double click.
 /// </summary>
 public sealed class TrayIconService : IDisposable
 {
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ContextMenuStrip _menu;
-    private readonly Action _show;
-    private readonly Action _region;
-    private readonly Action _fullscreen;
-    private readonly Action _pickWindow;
-    private readonly Action<WindowInfo> _captureWindow;
-    private readonly Func<int> _getDelay;
-    private readonly Action<int> _setDelay;
-    private readonly Action _openSettings;
-    private readonly Action _exit;
-    private readonly Action? _lastRegion;
-    private readonly Action? _activeWindow;
-    private readonly Action? _clipboardImage;
-    private readonly Action? _openImageFile;
-    private readonly Action<ScreenPreset, int>? _capturePreset;
-    private readonly Func<bool>? _getCaptureCursor;
-    private readonly Action<bool>? _setCaptureCursor;
-    private readonly Func<bool>? _getShowThumbnails;
+    private readonly Forms.Timer _clickTimer;
+    private readonly TrayClickStateMachine _clickMachine = new();
+    private long _lastDoubleClickTick = -10000;
+
+    private readonly TrayActions _actions;
+    private readonly Func<AppSettings> _getSettings;
     private readonly SynchronizationContext? _syncContext;
     private CancellationTokenSource? _thumbCts;
     private bool _balloonShown;
     private bool _disposed;
 
-    public TrayIconService(
-        Action show,
-        Action region,
-        Action fullscreen,
-        Action pickWindow,
-        Action<WindowInfo> captureWindow,
-        Func<int> getDelay,
-        Action<int> setDelay,
-        Action openSettings,
-        Action exit,
-        Action? lastRegion = null,
-        Action? activeWindow = null,
-        Action? clipboardImage = null,
-        Action? openImageFile = null,
-        Action<ScreenPreset, int>? capturePreset = null,
-        Func<bool>? getCaptureCursor = null,
-        Action<bool>? setCaptureCursor = null,
-        Func<bool>? getShowThumbnails = null)
+    public TrayIconService(TrayActions actions, Func<AppSettings> getSettings)
     {
-        _show = show;
-        _region = region;
-        _fullscreen = fullscreen;
-        _pickWindow = pickWindow;
-        _captureWindow = captureWindow;
-        _getDelay = getDelay;
-        _setDelay = setDelay;
-        _openSettings = openSettings;
-        _exit = exit;
-        _lastRegion = lastRegion;
-        _activeWindow = activeWindow;
-        _clipboardImage = clipboardImage;
-        _openImageFile = openImageFile;
-        _capturePreset = capturePreset;
-        _getCaptureCursor = getCaptureCursor;
-        _setCaptureCursor = setCaptureCursor;
-        _getShowThumbnails = getShowThumbnails;
+        _actions = actions;
+        _getSettings = getSettings;
         _syncContext = SynchronizationContext.Current;
 
         _menu = new Forms.ContextMenuStrip();
         DarkMenuRenderer.Apply(_menu);
         _menu.Opening += (_, _) => BuildMenu();
         _menu.Closed += (_, _) => CancelWindowThumbnails();
-        _menu.ShowImageMargin = false;
+
+        _clickTimer = new Forms.Timer { Interval = Math.Max(100, Forms.SystemInformation.DoubleClickTime) };
+        _clickTimer.Tick += (_, _) =>
+        {
+            _clickTimer.Stop();
+            foreach (string action in _clickMachine.OnTimerTick(Environment.TickCount64, _getSettings().TrayLeftClickAction))
+                RunTrayAction(action);
+        };
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -86,10 +79,8 @@ public sealed class TrayIconService : IDisposable
             Visible = true,
             ContextMenuStrip = _menu
         };
-        _notifyIcon.MouseClick += (_, e) =>
-        {
-            if (e.Button == Forms.MouseButtons.Left) _show();
-        };
+        _notifyIcon.MouseClick += OnNotifyMouseClick;
+        _notifyIcon.MouseDoubleClick += OnNotifyMouseDoubleClick;
     }
 
     public void ShowHideHintOnce()
@@ -110,6 +101,57 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    private void OnNotifyMouseClick(object? sender, Forms.MouseEventArgs e)
+    {
+        if (e.Button != Forms.MouseButtons.Left) return;
+        if (Environment.TickCount64 - _lastDoubleClickTick < 80) return;
+
+        AppSettings s = _getSettings();
+        foreach (string action in _clickMachine.OnLeftClick(Environment.TickCount64, s.TrayLeftClickAction, s.TrayDoubleClickAction, Forms.SystemInformation.DoubleClickTime))
+            RunTrayAction(action);
+
+        if (_clickMachine.HasPendingSingleClick)
+        {
+            _clickTimer.Interval = Math.Max(100, Forms.SystemInformation.DoubleClickTime);
+            _clickTimer.Start();
+        }
+        else
+        {
+            _clickTimer.Stop();
+        }
+    }
+
+    private void OnNotifyMouseDoubleClick(object? sender, Forms.MouseEventArgs e)
+    {
+        if (e.Button != Forms.MouseButtons.Left) return;
+        _lastDoubleClickTick = Environment.TickCount64;
+        _clickTimer.Stop();
+        foreach (string action in _clickMachine.OnDoubleClick(_getSettings().TrayDoubleClickAction))
+            RunTrayAction(action);
+    }
+
+    private void RunTrayAction(string actionId)
+    {
+        switch (actionId)
+        {
+            case "context_menu":
+                try { _menu.Show(Forms.Control.MousePosition); } catch { }
+                break;
+            case "show_main": _actions.ShowMain(); break;
+            case "capture_region": _ = _actions.Region(); break;
+            case "capture_last_region": _ = _actions.LastRegion(); break;
+            case "capture_window_pick": _ = _actions.PickWindow(); break;
+            case "capture_fullscreen": _ = _actions.Fullscreen(); break;
+            case "capture_clipboard": _ = _actions.ClipboardImage(); break;
+            case "open_last_in_explorer": _actions.OpenLastInExplorer(); break;
+            case "open_last_in_editor": _actions.OpenLastInEditor(); break;
+            case "open_settings": _actions.OpenSettings(); break;
+            case "none":
+            default:
+                break;
+        }
+    }
+
     private void BuildMenu()
     {
         CancelWindowThumbnails();
@@ -117,37 +159,35 @@ public sealed class TrayIconService : IDisposable
         _menu.Items.Clear();
 
         var loc = Localizer.Instance;
+        AppSettings s = _getSettings();
+        Dictionary<string, HotkeyBinding> hotkeys;
+        try { hotkeys = s.Hotkeys.ResolveAll(); } catch { hotkeys = new Dictionary<string, HotkeyBinding>(); }
+        string? Hk(string action) => hotkeys.TryGetValue(action, out var b) ? b.ToString() : null;
 
-        var region = new Forms.ToolStripMenuItem(loc.Get("Tray_CaptureRegion")) { Font = new Drawing.Font(_menu.Font, Drawing.FontStyle.Bold) };
-        region.Click += (_, _) => _region();
+        var region = new Forms.ToolStripMenuItem(loc.Get("Tray_CaptureRegion"))
+        {
+            Font = new Drawing.Font(_menu.Font, Drawing.FontStyle.Bold),
+            ShortcutKeyDisplayString = Hk("region") ?? ""
+        };
+        region.Click += (_, _) => _ = _actions.Region();
         _menu.Items.Add(region);
 
-        if (_lastRegion is not null)
-        {
-            var lastRegion = new Forms.ToolStripMenuItem(loc.Get("Tray_LastRegion"));
-            lastRegion.Click += (_, _) => _lastRegion();
-            _menu.Items.Add(lastRegion);
-        }
+        var lastRegion = new Forms.ToolStripMenuItem(loc.Get("Tray_LastRegion")) { ShortcutKeyDisplayString = Hk(HotkeySettings.ActionLastRegion) ?? "" };
+        lastRegion.Click += (_, _) => _ = _actions.LastRegion();
+        _menu.Items.Add(lastRegion);
 
-        var full = new Forms.ToolStripMenuItem(loc.Get("Tray_CaptureFull"));
-        full.Click += (_, _) => _fullscreen();
-        if (_capturePreset is not null)
-        {
-            AddFullScreenPresetItems(full.DropDownItems, loc, _capturePreset);
-        }
+        var full = new Forms.ToolStripMenuItem(loc.Get("Tray_CaptureFull")) { ShortcutKeyDisplayString = Hk("fullscreen") ?? "" };
+        AddFullScreenPresetItems(full.DropDownItems, loc, (preset, idx) => _actions.CapturePreset(preset, idx));
         _menu.Items.Add(full);
 
         var windowMenu = new Forms.ToolStripMenuItem(loc.Get("Tray_CaptureWindow"));
-        var pick = new Forms.ToolStripMenuItem(loc.Get("Menu_PickWindow"));
-        pick.Click += (_, _) => _pickWindow();
+        var pick = new Forms.ToolStripMenuItem(loc.Get("Menu_PickWindow")) { ShortcutKeyDisplayString = Hk("window_pick") ?? "" };
+        pick.Click += (_, _) => _ = _actions.PickWindow();
         windowMenu.DropDownItems.Add(pick);
 
-        if (_activeWindow is not null)
-        {
-            var active = new Forms.ToolStripMenuItem(loc.Get("Tray_ActiveWindow"));
-            active.Click += (_, _) => _activeWindow();
-            windowMenu.DropDownItems.Add(active);
-        }
+        var active = new Forms.ToolStripMenuItem(loc.Get("Tray_ActiveWindow")) { ShortcutKeyDisplayString = Hk(HotkeySettings.ActionActiveWindow) ?? "" };
+        active.Click += (_, _) => _ = _actions.ActiveWindow();
+        windowMenu.DropDownItems.Add(active);
         windowMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
 
         List<WindowInfo> windows;
@@ -155,25 +195,27 @@ public sealed class TrayIconService : IDisposable
         catch { windows = []; }
 
         var windowItems = new List<Forms.ToolStripMenuItem>();
+        int maxTitleLen = Math.Clamp(s.WindowMenuMaxTitleLength, 20, 200);
         if (windows.Count == 0)
         {
             windowMenu.DropDownItems.Add(new Forms.ToolStripMenuItem(loc.Get("Menu_NoWindows")) { Enabled = false });
         }
         else
         {
-            foreach (var window in windows.Take(30))
+            foreach (WindowInfo window in windows.Take(30))
             {
-                var item = new Forms.ToolStripMenuItem(Shorten(window.Title, 56))
+                var item = new Forms.ToolStripMenuItem(Shorten(window.Title, maxTitleLen))
                 {
-                    ImageScaling = Forms.ToolStripItemImageScaling.None
+                    ImageScaling = Forms.ToolStripItemImageScaling.None,
+                    Tag = window, // Full WindowInfo kept intact in Tag (never the truncated string).
+                    ToolTipText = window.Title
                 };
-                item.Click += (_, _) => _captureWindow(window);
+                item.Click += (_, _) => _actions.CaptureWindow(window);
                 windowMenu.DropDownItems.Add(item);
                 windowItems.Add(item);
             }
 
-            bool showThumbs = _getShowThumbnails?.Invoke() ?? false;
-            if (showThumbs)
+            if (s.ShowWindowThumbnails)
             {
                 var capturedItems = windowItems.ToList();
                 var capturedWindows = windows.Take(30).ToList();
@@ -196,57 +238,114 @@ public sealed class TrayIconService : IDisposable
         }
         _menu.Items.Add(windowMenu);
 
-        if (_clipboardImage is not null)
+        // Fixed size presets submenu.
+        var fixedMenu = new Forms.ToolStripMenuItem(loc.Get("Tray_FixedSize"));
+        List<Drawing.Size> fixedSizes = FixedSizePreset.ParseList(s.FixedSizes);
+        for (int i = 0; i < fixedSizes.Count; i++)
         {
-            var clipboard = new Forms.ToolStripMenuItem(loc.Get("Tray_ClipboardImage"));
-            clipboard.Click += (_, _) => _clipboardImage();
-            _menu.Items.Add(clipboard);
+            Drawing.Size sz = fixedSizes[i];
+            int index = i;
+            var item = new Forms.ToolStripMenuItem($"{sz.Width} × {sz.Height}")
+            {
+                ShortcutKeyDisplayString = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            };
+            item.Click += (_, _) => _actions.FixedSize(index);
+            fixedMenu.DropDownItems.Add(item);
         }
+        _menu.Items.Add(fixedMenu);
 
-        if (_openImageFile is not null)
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var scrolling = new Forms.ToolStripMenuItem(loc.Get("Action_Scrolling"));
+        scrolling.Click += (_, _) => _ = _actions.Scrolling();
+        _menu.Items.Add(scrolling);
+
+        var gif = new Forms.ToolStripMenuItem(loc.Get("Action_RecordGif"));
+        gif.Click += (_, _) => _ = _actions.RecordGif();
+        _menu.Items.Add(gif);
+
+        var clipboard = new Forms.ToolStripMenuItem(loc.Get("Tray_ClipboardImage")) { ShortcutKeyDisplayString = Hk(HotkeySettings.ActionClipboardImage) ?? "" };
+        clipboard.Click += (_, _) => _ = _actions.ClipboardImage();
+        _menu.Items.Add(clipboard);
+
+        var openFile = new Forms.ToolStripMenuItem(loc.Get("Tray_OpenImageFile"));
+        openFile.Click += (_, _) => _actions.OpenImageFile();
+        _menu.Items.Add(openFile);
+
+        var recipesMenu = new Forms.ToolStripMenuItem(loc.Get("Action_Recipes"));
+        if (s.Recipes.Count == 0)
         {
-            var openFile = new Forms.ToolStripMenuItem(loc.Get("Tray_OpenImageFile"));
-            openFile.Click += (_, _) => _openImageFile();
-            _menu.Items.Add(openFile);
+            recipesMenu.DropDownItems.Add(new Forms.ToolStripMenuItem(loc.Get("Menu_NoRecipes")) { Enabled = false });
         }
+        else
+        {
+            foreach (CaptureRecipe recipe in s.Recipes)
+            {
+                CaptureRecipe captured = recipe;
+                var rItem = new Forms.ToolStripMenuItem(captured.Name);
+                rItem.Click += (_, _) => _actions.RunRecipe(captured.Clone());
+                recipesMenu.DropDownItems.Add(rItem);
+            }
+            recipesMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+        }
+        var manageRecipes = new Forms.ToolStripMenuItem(loc.Get("Menu_ManageRecipes"));
+        manageRecipes.Click += (_, _) => _actions.ManageRecipes();
+        recipesMenu.DropDownItems.Add(manageRecipes);
+        _menu.Items.Add(recipesMenu);
+
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var postMenu = new Forms.ToolStripMenuItem(loc.Get("Settings_PostCaptureMode"));
+        AddPostModeRadio(postMenu, loc.Get("PostMode_Preview"), AppSettings.PostModePreview, s.PostCaptureMode);
+        AddPostModeRadio(postMenu, loc.Get("PostMode_Picker"), AppSettings.PostModePicker, s.PostCaptureMode);
+        AddPostModeRadio(postMenu, loc.Get("PostMode_Auto"), AppSettings.PostModeAuto, s.PostCaptureMode);
+        _menu.Items.Add(postMenu);
+
+        var cursorToggle = new Forms.ToolStripMenuItem(loc.Get("Settings_CaptureCursor")) { Checked = s.CaptureMousepointer };
+        cursorToggle.Click += (_, _) => _actions.SetCaptureCursor(!_getSettings().CaptureMousepointer);
+        _menu.Items.Add(cursorToggle);
 
         var delayMenu = new Forms.ToolStripMenuItem(loc.Get("Tray_Delay"));
-        int currentDelay = _getDelay();
-        foreach (int seconds in AppSettings.DelayChoices)
+        foreach (int seconds in AppSettings.TrayDelayChoices)
         {
             var item = new Forms.ToolStripMenuItem(seconds == 0 ? loc.Get("Delay_Off") : loc.Format("Delay_SecondsFull", seconds))
             {
-                Checked = seconds == currentDelay
+                Checked = (s.DelayMilliseconds <= 0 || s.DelayMilliseconds % 1000 == 0) && seconds == s.DelaySeconds
             };
             int value = seconds;
-            item.Click += (_, _) => _setDelay(value);
+            item.Click += (_, _) => _actions.SetDelay(value);
             delayMenu.DropDownItems.Add(item);
         }
         _menu.Items.Add(delayMenu);
 
-        if (_getCaptureCursor is not null && _setCaptureCursor is not null)
-        {
-            var cursorToggle = new Forms.ToolStripMenuItem(loc.Get("Settings_CaptureCursor"))
-            {
-                Checked = _getCaptureCursor()
-            };
-            cursorToggle.Click += (_, _) => _setCaptureCursor(!_getCaptureCursor());
-            _menu.Items.Add(cursorToggle);
-        }
-
         _menu.Items.Add(new Forms.ToolStripSeparator());
 
+        var openLastLoc = new Forms.ToolStripMenuItem(loc.Get("Tray_OpenLastLocation"));
+        openLastLoc.Click += (_, _) => _actions.OpenLastInExplorer();
+        _menu.Items.Add(openLastLoc);
+
+        var quickPrefs = new Forms.ToolStripMenuItem(loc.Get("Tray_QuickPreferences"));
+        quickPrefs.Click += (_, _) => _actions.QuickPreferences();
+        _menu.Items.Add(quickPrefs);
+
         var settings = new Forms.ToolStripMenuItem(loc.Get("Tray_Settings"));
-        settings.Click += (_, _) => _openSettings();
+        settings.Click += (_, _) => _actions.OpenSettings();
         _menu.Items.Add(settings);
 
         var show = new Forms.ToolStripMenuItem(loc.Get("Tray_Show"));
-        show.Click += (_, _) => _show();
+        show.Click += (_, _) => _actions.ShowMain();
         _menu.Items.Add(show);
 
         var exit = new Forms.ToolStripMenuItem(loc.Get("Tray_Exit"));
-        exit.Click += (_, _) => _exit();
+        exit.Click += (_, _) => _actions.Exit();
         _menu.Items.Add(exit);
+    }
+
+    private void AddPostModeRadio(Forms.ToolStripMenuItem parent, string label, string mode, string current)
+    {
+        var item = new Forms.ToolStripMenuItem(label) { Checked = AppSettings.NormalizePostCaptureMode(current) == mode };
+        item.Click += (_, _) => _actions.SetPostCaptureMode(mode);
+        parent.DropDownItems.Add(item);
     }
 
     public static void AddFullScreenPresetItems(Forms.ToolStripItemCollection target, Localizer loc, Action<ScreenPreset, int> action)
@@ -318,6 +417,8 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _clickTimer.Stop();
+        _clickTimer.Dispose();
         CancelWindowThumbnails();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();

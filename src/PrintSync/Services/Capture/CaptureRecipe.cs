@@ -10,6 +10,9 @@ public sealed class CaptureRecipe
     public const string PostPreview = "preview";
     public const string PostCopy = "copy";
     public const string PostEdit = "edit";
+    public const string PostPicker = "picker";
+    public const string PostSaveDirect = "save_direct";
+    public const string PostUpload = "upload";
 
     public string Name { get; set; } = "Recipe";
     public string Mode { get; set; } = ModeRegion;
@@ -36,11 +39,14 @@ public sealed class CaptureRecipe
                 ModeWindow => ModeWindow,
                 _ => ModeRegion
             },
-            DelaySeconds = AppSettings.DelayChoices.Contains(recipe.DelaySeconds) ? recipe.DelaySeconds : 0,
+            DelaySeconds = AppSettings.TrayDelayChoices.Contains(recipe.DelaySeconds) ? recipe.DelaySeconds : 0,
             PostAction = recipe.PostAction switch
             {
                 PostCopy => PostCopy,
                 PostEdit => PostEdit,
+                PostPicker => PostPicker,
+                PostSaveDirect => PostSaveDirect,
+                PostUpload => PostUpload,
                 _ => PostPreview
             }
         };

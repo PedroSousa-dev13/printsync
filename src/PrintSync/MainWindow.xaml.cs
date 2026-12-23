@@ -14,6 +14,7 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
+using PrintSync.Services.Destinations;
 using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Export;
 using PrintSync.Services.Ipc;
@@ -88,27 +89,41 @@ public partial class MainWindow : Window
         LoadRecent();
 
         _tray = new TrayIconService(
-            show: ShowMain,
-            region: () => _ = StartRegionCaptureAsync(),
-            fullscreen: () => _ = StartFullscreenCaptureAsync(),
-            pickWindow: () => _ = StartWindowPickAsync(),
-            captureWindow: window => _ = CaptureWindowAsync(window),
-            getDelay: () => _settings.DelaySeconds,
-            setDelay: SetDelay,
-            openSettings: OpenSettings,
-            exit: ExitApp,
-            lastRegion: () => _ = StartLastRegionCaptureAsync(),
-            activeWindow: () => _ = StartActiveWindowCaptureAsync(),
-            clipboardImage: () => _ = CaptureClipboardImageAsync(),
-            openImageFile: OpenImageFileFromDialog,
-            capturePreset: (preset, monitorIndex) => _ = StartScreenPresetCaptureAsync(preset, monitorIndex),
-            getCaptureCursor: () => _settings.CaptureMousepointer,
-            setCaptureCursor: enabled =>
+            new TrayActions
             {
-                _settings.CaptureMousepointer = enabled;
-                SaveSettings();
+                ShowMain = ShowMain,
+                Region = () => StartRegionCaptureAsync(),
+                LastRegion = () => StartLastRegionCaptureAsync(),
+                Fullscreen = () => StartFullscreenCaptureAsync(),
+                PickWindow = () => StartWindowPickAsync(),
+                CaptureWindow = window => _ = CaptureWindowAsync(window),
+                ActiveWindow = () => StartActiveWindowCaptureAsync(),
+                CapturePreset = (preset, idx) => _ = StartScreenPresetCaptureAsync(preset, idx),
+                FixedSize = idx => _ = StartFixedSizeCaptureAsync(idx),
+                Scrolling = () => StartScrollingCaptureAsync(),
+                RecordGif = () => StartRecordGifAsync(),
+                ClipboardImage = () => CaptureClipboardImageAsync(),
+                OpenImageFile = OpenImageFileFromDialog,
+                RunRecipe = r => _ = RunRecipeAsync(r),
+                ManageRecipes = () => OpenSettings(5),
+                OpenLastInExplorer = OpenLastInExplorer,
+                OpenLastInEditor = OpenLastInEditor,
+                QuickPreferences = () => OpenSettings(1),
+                OpenSettings = () => OpenSettings(),
+                SetDelay = SetDelay,
+                SetPostCaptureMode = mode =>
+                {
+                    _settings.PostCaptureMode = AppSettings.NormalizePostCaptureMode(mode);
+                    SaveSettings();
+                },
+                SetCaptureCursor = enabled =>
+                {
+                    _settings.CaptureMousepointer = enabled;
+                    SaveSettings();
+                },
+                Exit = ExitApp
             },
-            getShowThumbnails: () => _settings.ShowWindowThumbnails);
+            () => _settings);
 
         UpdateDelayUi();
         Loc.LanguageChanged += (_, _) =>
@@ -147,18 +162,18 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenExternalImage(string path)
+    private async void OpenExternalImage(string path)
     {
         try
         {
             using Bitmap bmp = ScreenCapture.LoadBitmapAnyFormat(path);
-            SetCapture(bmp, Loc.Get("Mode_Opened"), Path.GetFileName(path));
-            ShowMain();
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Opened"), Path.GetFileName(path), "", forceShowMain: true);
         }
         catch (Exception ex)
         {
             AppLog.Error($"Failed to open image '{path}'", ex);
             StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
+            ShowMain();
         }
     }
 
@@ -512,16 +527,19 @@ public partial class MainWindow : Window
 
     private void SetDelay(int seconds)
     {
-        if (!AppSettings.DelayChoices.Contains(seconds)) seconds = 0;
+        if (!AppSettings.TrayDelayChoices.Contains(seconds)) seconds = 0;
         _settings.DelaySeconds = seconds;
+        _settings.DelayMilliseconds = 0;
         SaveSettings();
         UpdateDelayUi();
     }
 
     private void UpdateDelayUi()
     {
-        DelayButtonText.Text = Loc.Format("Delay_Value",
-            _settings.DelaySeconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_Seconds", _settings.DelaySeconds));
+        string label = _settings.DelayMilliseconds > 0 && _settings.DelayMilliseconds % 1000 != 0
+            ? _settings.DelayMilliseconds + " ms"
+            : _settings.DelaySeconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_Seconds", _settings.DelaySeconds);
+        DelayButtonText.Text = Loc.Format("Delay_Value", label);
     }
 
     private void SaveSettings()
@@ -544,10 +562,11 @@ public partial class MainWindow : Window
         UnregisterHotkeys();
     }
 
-    private void OpenSettings()
+    private void OpenSettings(int tabIndex = 0)
     {
         bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
         var dialog = new SettingsWindow(_settings);
+        if (tabIndex > 0) dialog.SelectTab(tabIndex);
         if (IsVisible)
         {
             dialog.Owner = this;
@@ -665,7 +684,7 @@ public partial class MainWindow : Window
     {
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
         DarkMenuRenderer.Apply(menu);
-        foreach (int seconds in AppSettings.DelayChoices)
+        foreach (int seconds in AppSettings.TrayDelayChoices)
         {
             var item = new Forms.ToolStripMenuItem(seconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_SecondsFull", seconds))
             {
@@ -771,13 +790,16 @@ public partial class MainWindow : Window
             : Task.Delay(ms);
     }
 
-    private async Task StartRegionCaptureAsync()
+    private async Task StartRegionCaptureAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
+        // Resolve foreground title/process BEFORE hiding PrintSync (M12 {title}/{app} tokens).
+        (string fgTitle, string fgApp) = WindowCapture.GetForegroundTitleAndApp();
         try
         {
-            Hide();
+            if (IsVisible) Hide();
             await RunDelayAsync();
             using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
             BitmapSource bitmapSource = ScreenCapture.ToBitmapSource(screen);
@@ -797,14 +819,19 @@ public partial class MainWindow : Window
                     CursorCapture.DrawCursorOnBitmap(cropped, new Drawing.Rectangle(screenX, screenY, cropped.Width, cropped.Height));
 
                 SaveSettings();
-                SetCapture(cropped, Loc.Get("Mode_Region"), "");
+                await SetCaptureAsync(cropped, Loc.Get("Mode_Region"), fgTitle, fgApp, postOverride);
             }
-            ShowMain();
+            else if (wasVisible)
+            {
+                ShowMain();
+            }
         }
         catch (Exception ex)
         {
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            AppLog.Error("Region capture failed", ex);
+            if (wasVisible) ShowMain();
+            else ShowSilentToast(Loc.Format("Error_CaptureFailed", ex.Message));
         }
         finally
         {
@@ -812,13 +839,58 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartFullscreenCaptureAsync()
+    private async Task StartFixedSizeCaptureAsync(int presetIndex = 0, PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
+        (string fgTitle, string fgApp) = WindowCapture.GetForegroundTitleAndApp();
         try
         {
-            Hide();
+            if (IsVisible) Hide();
+            await RunDelayAsync();
+            using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
+            var sizes = FixedSizePreset.ParseList(_settings.FixedSizes);
+            var overlay = new CaptureOverlay(ScreenCapture.ToBitmapSource(screen), sizes);
+            if (overlay.ShowDialog() == true && overlay.SelectedPixelRect is Int32Rect pxRect)
+            {
+                using Bitmap cropped = ScreenCapture.Crop(screen, pxRect);
+                int screenX = WindowCapture.VirtualScreenX + pxRect.X;
+                int screenY = WindowCapture.VirtualScreenY + pxRect.Y;
+                _settings.LastCapturedRegion = PixelRegionHelper.Format(screenX, screenY, pxRect.Width, pxRect.Height);
+                try { _settings.LastCapturedMonitorDevice = Monitors.CurrentDeviceSignature(); }
+                catch { _settings.LastCapturedMonitorDevice = ""; }
+                if (_settings.CaptureMousepointer)
+                    CursorCapture.DrawCursorOnBitmap(cropped, new Drawing.Rectangle(screenX, screenY, cropped.Width, cropped.Height));
+                SaveSettings();
+                await SetCaptureAsync(cropped, Loc.Get("Mode_FixedSize"), fgTitle, fgApp, postOverride);
+            }
+            else if (wasVisible)
+            {
+                ShowMain();
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            AppLog.Error("Fixed-size capture failed", ex);
+            if (wasVisible) ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StartFullscreenCaptureAsync(PostCaptureRequest? postOverride = null)
+    {
+        if (_busy) return;
+        _busy = true;
+        bool wasVisible = IsVisible;
+        (string fgTitle, string fgApp) = WindowCapture.GetForegroundTitleAndApp();
+        try
+        {
+            if (IsVisible) Hide();
             await RunDelayAsync();
             await Task.Delay(120); // allow window compositing after hiding PrintSync
 
@@ -840,14 +912,14 @@ public partial class MainWindow : Window
             }
 
             using Bitmap screen = ScreenCapture.CaptureRegion(targetRect.X, targetRect.Y, targetRect.Width, targetRect.Height, _settings.CaptureMousepointer);
-            SetCapture(screen, label, "");
-            ShowMain();
+            await SetCaptureAsync(screen, label, fgTitle, fgApp, postOverride);
         }
         catch (Exception ex)
         {
             AppLog.Error("Fullscreen capture failed", ex);
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
+            else ShowSilentToast(Loc.Format("Error_CaptureFailed", ex.Message));
         }
         finally
         {
@@ -855,13 +927,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartScreenPresetCaptureAsync(ScreenPreset preset, int monitorIndex)
+    private async Task StartScreenPresetCaptureAsync(ScreenPreset preset, int monitorIndex, PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
+        (string fgTitle, string fgApp) = WindowCapture.GetForegroundTitleAndApp();
         try
         {
-            Hide();
+            if (IsVisible) Hide();
             await RunDelayAsync();
             await Task.Delay(120);
 
@@ -877,14 +951,13 @@ public partial class MainWindow : Window
                 };
 
             using Bitmap screen = ScreenCapture.CaptureRegion(rect.X, rect.Y, rect.Width, rect.Height, _settings.CaptureMousepointer);
-            SetCapture(screen, label, "");
-            ShowMain();
+            await SetCaptureAsync(screen, label, fgTitle, fgApp, postOverride);
         }
         catch (Exception ex)
         {
             AppLog.Error($"Screen preset capture ({preset}) failed", ex);
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -892,10 +965,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartWindowPickAsync()
+    private async Task StartWindowPickAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
         try
         {
             if (IsVisible) Hide();
@@ -907,20 +981,19 @@ public partial class MainWindow : Window
             WindowInfo? selected = overlay.SelectedWindow;
             if (ok != true || selected is null)
             {
-                ShowMain();
+                if (wasVisible) ShowMain();
                 return;
             }
 
             await RunDelayAsync();
             if (IsVisible) Hide();
             using Bitmap bmp = WindowCapture.Capture(selected, _settings);
-            SetCapture(bmp, Loc.Get("Mode_Window"), selected.Title);
-            ShowMain();
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Window"), selected.Title, selected.ProcessName, postOverride);
         }
         catch (Exception ex)
         {
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -932,18 +1005,18 @@ public partial class MainWindow : Window
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
         try
         {
             if (IsVisible) Hide();
             await RunDelayAsync();
             using Bitmap bmp = WindowCapture.Capture(window, _settings);
-            SetCapture(bmp, Loc.Get("Mode_Window"), window.Title);
-            ShowMain();
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Window"), window.Title, window.ProcessName);
         }
         catch (Exception ex)
         {
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -951,10 +1024,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartLastRegionCaptureAsync()
+    private async Task StartLastRegionCaptureAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
+        (string fgTitle, string fgApp) = WindowCapture.GetForegroundTitleAndApp();
         try
         {
             var virtualBounds = new Drawing.Rectangle(
@@ -964,7 +1039,8 @@ public partial class MainWindow : Window
                 PixelRegionHelper.Intersect(region, virtualBounds) is not Drawing.Rectangle clipped)
             {
                 StatusText.Text = Loc.Get("Status_NoLastRegion");
-                ShowMain();
+                if (wasVisible) ShowMain();
+                else ShowSilentToast(Loc.Get("Status_NoLastRegion"));
                 return;
             }
 
@@ -982,14 +1058,13 @@ public partial class MainWindow : Window
             if (IsVisible) Hide();
             await Task.Delay(100);
             using Bitmap bmp = ScreenCapture.CaptureRegion(clipped.X, clipped.Y, clipped.Width, clipped.Height, _settings.CaptureMousepointer);
-            SetCapture(bmp, Loc.Get("Mode_Region"), "");
-            ShowMain();
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Region"), fgTitle, fgApp, postOverride);
         }
         catch (Exception ex)
         {
             AppLog.Error("Last-region capture failed", ex);
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -997,10 +1072,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task StartActiveWindowCaptureAsync()
+    private async Task StartActiveWindowCaptureAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
         try
         {
             // Hide PrintSync first so our own window/tray menus never become the "active window",
@@ -1013,19 +1089,19 @@ public partial class MainWindow : Window
             if (window is null)
             {
                 StatusText.Text = Loc.Get("Status_NoActiveWindow");
-                ShowMain();
+                if (wasVisible) ShowMain();
+                else ShowSilentToast(Loc.Get("Status_NoActiveWindow"));
                 return;
             }
 
             using Bitmap bmp = WindowCapture.Capture(window, _settings);
-            SetCapture(bmp, Loc.Get("Mode_Window"), window.Title);
-            ShowMain();
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Window"), window.Title, window.ProcessName, postOverride);
         }
         catch (Exception ex)
         {
             AppLog.Error("Active-window capture failed", ex);
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -1033,30 +1109,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task CaptureClipboardImageAsync()
+    private async Task CaptureClipboardImageAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
         try
         {
-            byte[]? png = await ClipboardReaderService.TryReadImagePngAsync();
+            byte[]? png = await ClipboardHelper.TryGetImageAsync();
             if (png is null)
             {
                 StatusText.Text = Loc.Get("Status_ClipboardNoImage");
-                ShowMain();
+                if (wasVisible) ShowMain();
+                else ShowSilentToast(Loc.Get("Status_ClipboardNoImage"));
                 return;
             }
 
             using var ms = new MemoryStream(png, writable: false);
             using Bitmap bmp = new Bitmap(ms);
-            SetCapture(bmp, Loc.Get("Mode_Clipboard"), "");
-            ShowMain();
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Clipboard"), "", "", postOverride);
         }
         catch (Exception ex)
         {
             AppLog.Error("Clipboard image capture failed", ex);
             StatusText.Text = Loc.Format("Status_ClipboardFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -1064,25 +1141,205 @@ public partial class MainWindow : Window
         }
     }
 
-    // ----- Preview, clipboard, save -----
+    // ----- Preview, clipboard, save and M12 post-capture pipeline -----
 
-    private void SetCapture(Bitmap bmp, string mode, string title)
+    private sealed record PostCaptureRequest(string Mode, List<string>? Destinations = null);
+
+    private async Task SetCaptureAsync(Bitmap bmp, string mode, string title, string appName = "",
+        PostCaptureRequest? postOverride = null, bool forceShowMain = false)
     {
         byte[] png = ScreenCapture.ToPng(bmp);
         string info = $"{bmp.Width} × {bmp.Height} px · PNG · {mode}";
         string status = Loc.Format("Status_CapturedSaved", mode);
 
-        try
+        NotificationSoundHelper.PlayCameraSound(_settings);
+
+        var ctx = new ExportContext
         {
-            CaptureRecord record = _history.Add(png, bmp.Width, bmp.Height, mode, title);
-            AddToRecent(record);
+            Settings = _settings,
+            PngBytes = png,
+            OriginalPngBytes = png,
+            Width = bmp.Width,
+            Height = bmp.Height,
+            Title = title ?? "",
+            AppName = appName ?? "",
+            Mode = mode ?? "",
+            Timestamp = DateTimeOffset.Now
+        };
+
+        if (_settings.SaveToLibrary)
+        {
+            try
+            {
+                CaptureRecord record = _history.Add(png, bmp.Width, bmp.Height, mode ?? "", title ?? "");
+                ctx.SourceRecordId = record.Id;
+                ctx.LibraryFilePath = record.FilePath;
+                AddToRecent(record);
+            }
+            catch (Exception ex)
+            {
+                status = Loc.Format("Status_CapturedLibraryFailed", mode ?? "", ex.Message);
+            }
         }
-        catch (Exception ex)
+        else
         {
-            status = Loc.Format("Status_CapturedLibraryFailed", mode, ex.Message);
+            _currentRecordId = null;
         }
 
         PresentPng(png, info, status);
+        await RunPostCaptureAsync(ctx, postOverride, forceShowMain);
+    }
+
+    private DestinationDependencies BuildDestinationDeps() => new()
+    {
+        SettingsProvider = () => _settings,
+        History = _history,
+        Ocr = _ocr,
+        Upload = _upload,
+        OpenEditorAsync = OpenEditorForPipelineAsync
+    };
+
+    private async Task RunPostCaptureAsync(ExportContext ctx, PostCaptureRequest? postOverride, bool forceShowMain)
+    {
+        string mode = AppSettings.NormalizePostCaptureMode(postOverride?.Mode ?? (forceShowMain ? AppSettings.PostModePreview : _settings.PostCaptureMode));
+        var deps = BuildDestinationDeps();
+        var dispatcher = new DestinationDispatcher(CoreDestinationFactory.CreateHandlers(deps));
+
+        if (mode == AppSettings.PostModePreview)
+        {
+            PresentPng(ctx.PngBytes, $"{ctx.Width} × {ctx.Height} px · PNG · {ctx.Mode}", StatusText.Text);
+            ShowMain();
+            return;
+        }
+
+        if (mode == AppSettings.PostModePicker)
+        {
+            var available = dispatcher.GetAvailableInOrder(ctx.Settings, ctx, DestinationCatalog.PickerOrder);
+            // Owner intentionally left null so closing/dismissing the Picker never reactivates MainWindow.
+            var picker = new DestinationPickerWindow(ctx, available);
+            bool? ok = picker.ShowDialog();
+            if (ok == true && picker.SelectedDestinationId is { Length: > 0 } chosenId)
+            {
+                DestinationDispatchSummary summary = await dispatcher.RunAsync(ctx.Settings, ctx, [chosenId]);
+                ApplyPostPipelineOutcome(summary, forceShowMain);
+            }
+            else
+            {
+                // Esc / click outside: capture already lives in Library (when SaveToLibrary=true); never open MainWindow.
+                AppLog.Info("Post-capture Picker dismissed without choosing a destination.");
+            }
+            return;
+        }
+
+        // Auto mode: run ordered destinations sequentially without showing MainWindow or stealing focus.
+        List<string> ids = postOverride?.Destinations ?? ctx.Settings.AutoPostDestinations;
+        if (ids.Count == 0) return;
+        DestinationDispatchSummary autoSummary = await dispatcher.RunAsync(ctx.Settings, ctx, ids);
+        ApplyPostPipelineOutcome(autoSummary, forceShowMain);
+    }
+
+    private void ApplyPostPipelineOutcome(DestinationDispatchSummary summary, bool forceShowMain)
+    {
+        ExportContext ctx = summary.Context;
+        if (!ReferenceEquals(ctx.PngBytes, _lastPng))
+            PresentPng(ctx.PngBytes, $"{ctx.Width} × {ctx.Height} px · PNG · {ctx.Mode}", summary.LastMessage ?? StatusText.Text);
+
+        if (summary.Errors.Count > 0 && !summary.AnySucceeded)
+            StatusText.Text = string.Join(" · ", summary.Errors);
+        else if (!string.IsNullOrWhiteSpace(summary.LastMessage))
+            StatusText.Text = summary.LastMessage!;
+
+        SaveSettings();
+
+        if (forceShowMain || summary.AnyOpenedWindow) return;
+        if (!summary.AnySucceeded && summary.Errors.Count == 0) return; // Pure user cancel without writes.
+
+        if (_settings.ShowToastNotifications)
+        {
+            string message = summary.Errors.Count > 0 && !summary.AnySucceeded
+                ? string.Join("\n", summary.Errors)
+                : summary.LastMessage ?? Loc.Get("Dest_SavedInLibrary");
+
+            string? toastFile = summary.LastOutputPath ?? ctx.LibraryFilePath ?? ctx.OutputPath;
+            byte[] pngSnapshot = ctx.PngBytes;
+            string? url = summary.LastUrl;
+            ToastManager.Show(
+                _settings,
+                message,
+                ScreenCapture.FromPng(pngSnapshot),
+                toastFile,
+                url,
+                () => _ = OpenBytesInEditorWindowAsync(pngSnapshot, ctx.Title),
+                msg => StatusText.Text = msg);
+        }
+    }
+
+    private void ShowSilentToast(string message)
+    {
+        if (!_settings.ShowToastNotifications || _exiting) return;
+        try { ToastManager.Show(_settings, message, null, null, null, null, m => StatusText.Text = m); }
+        catch { }
+    }
+
+    private Task<byte[]?> OpenEditorForPipelineAsync(ExportContext ctx)
+    {
+        var editor = new EditorWindow(ctx.PngBytes);
+        if (IsVisible) editor.Owner = this;
+        else editor.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        bool? ok = editor.ShowDialog();
+        if (ok != true || editor.EditedPng is not byte[] edited) return Task.FromResult<byte[]?>(null);
+
+        return Task.FromResult<byte[]?>(PersistEditedAndPresent(edited, ctx.Title));
+    }
+
+    private async Task OpenBytesInEditorWindowAsync(byte[] png, string title)
+    {
+        try
+        {
+            using var ms = new MemoryStream(png, writable: false);
+            using var bmp = new Bitmap(ms);
+            await OpenEditorForPipelineAsync(new ExportContext
+            {
+                Settings = _settings,
+                PngBytes = png,
+                Width = bmp.Width,
+                Height = bmp.Height,
+                Title = title
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to open image in Editor from toast: " + ex.Message);
+        }
+    }
+
+    private byte[] PersistEditedAndPresent(byte[] edited, string title)
+    {
+        int width, height;
+        using (var ms = new MemoryStream(edited, writable: false))
+        using (var bmp = new Bitmap(ms))
+        {
+            width = bmp.Width;
+            height = bmp.Height;
+        }
+
+        string editedMode = Loc.Get("Mode_Edited");
+        string info = $"{width} × {height} px · PNG · {editedMode}";
+        string status = Loc.Get("Status_EditedSaved");
+        if (_settings.SaveToLibrary)
+        {
+            try
+            {
+                CaptureRecord record = _history.Add(edited, width, height, editedMode, title ?? "");
+                AddToRecent(record);
+            }
+            catch (Exception ex)
+            {
+                status = Loc.Format("Status_EditedLibraryFailed", ex.Message);
+            }
+        }
+        PresentPng(edited, info, status);
+        return edited;
     }
 
     private void AddToRecent(CaptureRecord record)
@@ -1137,47 +1394,114 @@ public partial class MainWindow : Window
     private void OpenEditor()
     {
         if (_lastPng is null) return;
-        var editor = new EditorWindow(_lastPng) { Owner = this };
+        var editor = new EditorWindow(_lastPng);
+        if (IsVisible) editor.Owner = this;
         bool? ok = editor.ShowDialog();
         if (ok != true || editor.EditedPng is not byte[] edited) return;
+        try { PersistEditedAndPresent(edited, ""); }
+        catch (Exception ex) { StatusText.Text = Loc.Format("Error_ReadEdited", ex.Message); }
+    }
 
-        int width, height;
-        try
+    private void OpenLastInExplorer()
+    {
+        string? path = _settings.LastExportedFilePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            using var ms = new MemoryStream(edited, writable: false);
-            using var bmp = new Bitmap(ms);
-            width = bmp.Width;
-            height = bmp.Height;
+            try { path = _history.GetLatestCaptureFilePath(); } catch { path = null; }
         }
-        catch (Exception ex)
+
+        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
         {
-            StatusText.Text = Loc.Format("Error_ReadEdited", ex.Message);
+            RevealInExplorer(path);
             return;
         }
 
-        string editedMode = Loc.Get("Mode_Edited");
-        string info = $"{width} × {height} px · PNG · {editedMode}";
-        string status = Loc.Get("Status_EditedSaved");
         try
         {
-            CaptureRecord record = _history.Add(edited, width, height, editedMode, "");
-            AddToRecent(record);
+            string fallbackDir = Directory.Exists(_settings.EffectiveOutputDirectory)
+                ? _settings.EffectiveOutputDirectory
+                : Path.Combine(AppSettings.DataDirectory, "Library");
+            Directory.CreateDirectory(fallbackDir);
+            System.Diagnostics.Process.Start("explorer.exe", $"\"{fallbackDir}\"");
         }
         catch (Exception ex)
         {
-            status = Loc.Format("Status_EditedLibraryFailed", ex.Message);
+            AppLog.Warn("OpenLastInExplorer failed: " + ex.Message);
         }
-        PresentPng(edited, info, status);
+    }
+
+    private async void OpenLastInEditor()
+    {
+        byte[]? png = _lastPng;
+        try
+        {
+            string? latest = _history.GetLatestCaptureFilePath();
+            if (!string.IsNullOrWhiteSpace(latest) && File.Exists(latest)) png = await File.ReadAllBytesAsync(latest);
+            else if (png is null && !string.IsNullOrWhiteSpace(_settings.LastExportedFilePath) && File.Exists(_settings.LastExportedFilePath))
+                png = await File.ReadAllBytesAsync(_settings.LastExportedFilePath);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to load last capture for editing: " + ex.Message);
+        }
+
+        if (png is not null)
+            await OpenBytesInEditorWindowAsync(png, "");
+        else
+            ShowSilentToast(Loc.Get("Status_NoLastCaptureToOpen"));
+    }
+
+    private void Uploads_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        DarkMenuRenderer.Apply(menu);
+
+        IReadOnlyList<UploadRecord> uploads;
+        try { uploads = _history.GetRecentUploads(20); }
+        catch { uploads = Array.Empty<UploadRecord>(); }
+
+        if (uploads.Count == 0)
+        {
+            menu.Items.Add(new Forms.ToolStripMenuItem(Loc.Get("Uploads_Empty")) { Enabled = false });
+        }
+        else
+        {
+            menu.Items.Add(new Forms.ToolStripMenuItem(Loc.Get("Uploads_Hint")) { Enabled = false });
+            foreach (UploadRecord u in uploads)
+            {
+                string url = u.Url;
+                var item = new Forms.ToolStripMenuItem(Loc.Format("Uploads_CopyLinkFmt", Shorten(url, 46)))
+                {
+                    ToolTipText = $"{u.Timestamp.ToLocalTime():yyyy-MM-dd HH:mm} · {u.Provider} · {url}"
+                };
+                item.Click += async (_, _) =>
+                {
+                    bool ok = await ClipboardHelper.CopyTextAsync(url);
+                    StatusText.Text = ok ? Loc.Get("Status_LinkCopiedShort") : Loc.Get("Status_ClipboardCopyFailed");
+                };
+                menu.Items.Add(item);
+            }
+        }
+
+        menu.Closed += (_, _) =>
+        {
+            foreach (Forms.ToolStripItem it in menu.Items) { try { it.Dispose(); } catch { } }
+            try { menu.Dispose(); } catch { }
+        };
+
+        var p = UploadsButton.PointToScreen(new Point(0, UploadsButton.ActualHeight));
+        menu.Show(new Drawing.Point((int)p.X, (int)p.Y));
     }
 
     // ----- M6: scrolling capture, animated GIF and recipes -----
 
     private async void ScrollingCapture_Click(object sender, RoutedEventArgs e) => await StartScrollingCaptureAsync();
 
-    private async Task StartScrollingCaptureAsync()
+    private async Task StartScrollingCaptureAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        bool wasVisible = IsVisible;
         try
         {
             if (IsVisible) Hide();
@@ -1187,20 +1511,19 @@ public partial class MainWindow : Window
             var overlay = new WindowPickOverlay(WindowCapture.GetWindows());
             if (overlay.ShowDialog() != true || overlay.SelectedWindow is not WindowInfo selected)
             {
-                ShowMain();
+                if (wasVisible) ShowMain();
                 return;
             }
 
             StatusText.Text = Loc.Get("Status_ScrollingStart");
             var service = new ScrollingCaptureService();
             using Bitmap stitched = await service.CaptureAsync(selected, maxSteps: 14);
-            SetCapture(stitched, Loc.Get("Mode_Scrolling"), selected.Title);
-            ShowMain();
+            await SetCaptureAsync(stitched, Loc.Get("Mode_Scrolling"), selected.Title, selected.ProcessName, postOverride);
         }
         catch (Exception ex)
         {
             StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
-            ShowMain();
+            if (wasVisible) ShowMain();
         }
         finally
         {
@@ -1208,7 +1531,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void RecordGif_Click(object sender, RoutedEventArgs e)
+    private async void RecordGif_Click(object sender, RoutedEventArgs e) => await StartRecordGifAsync();
+
+    private async Task StartRecordGifAsync()
     {
         if (_busy) return;
         _busy = true;
@@ -1298,51 +1623,50 @@ public partial class MainWindow : Window
     private async Task RunRecipeAsync(CaptureRecipe recipe)
     {
         if (_busy) return;
-        int previousDelay = _settings.DelaySeconds;
+        int previousDelaySec = _settings.DelaySeconds;
+        int previousDelayMs = _settings.DelayMilliseconds;
         _settings.DelaySeconds = recipe.DelaySeconds;
+        _settings.DelayMilliseconds = recipe.DelaySeconds * 1000;
+
+        PostCaptureRequest postOverride = recipe.PostAction switch
+        {
+            CaptureRecipe.PostCopy => new PostCaptureRequest(AppSettings.PostModeAuto, ["copy_image"]),
+            CaptureRecipe.PostEdit => new PostCaptureRequest(AppSettings.PostModeAuto, ["open_editor"]),
+            CaptureRecipe.PostPicker => new PostCaptureRequest(AppSettings.PostModePicker),
+            CaptureRecipe.PostSaveDirect => new PostCaptureRequest(AppSettings.PostModeAuto, ["save_direct"]),
+            CaptureRecipe.PostUpload => new PostCaptureRequest(AppSettings.PostModeAuto, ["upload"]),
+            _ => new PostCaptureRequest(AppSettings.PostModePreview)
+        };
+
         StatusText.Text = Loc.Format("Status_RecipeRunning", recipe.Name);
         try
         {
             switch (recipe.Mode)
             {
                 case CaptureRecipe.ModeFullscreen:
-                    await StartFullscreenCaptureAsync();
+                    await StartFullscreenCaptureAsync(postOverride);
                     break;
                 case CaptureRecipe.ModeWindow:
-                    await StartWindowPickAsync();
+                    await StartWindowPickAsync(postOverride);
                     break;
                 default:
-                    await StartRegionCaptureAsync();
+                    await StartRegionCaptureAsync(postOverride);
                     break;
             }
         }
         finally
         {
-            _settings.DelaySeconds = previousDelay;
+            _settings.DelaySeconds = previousDelaySec;
+            _settings.DelayMilliseconds = previousDelayMs;
             UpdateDelayUi();
         }
-
-        if (_lastPng is null) return;
-        if (recipe.PostAction == CaptureRecipe.PostCopy)
-            CopyCurrent();
-        else if (recipe.PostAction == CaptureRecipe.PostEdit)
-            OpenEditor();
     }
 
-    private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();
-
-    private void CopyCurrent()
+    private async void Copy_Click(object sender, RoutedEventArgs e)
     {
         if (_lastPng is null) return;
-        try
-        {
-            Clipboard.SetImage(ScreenCapture.FromPng(_lastPng));
-            StatusText.Text = Loc.Get("Status_ImageCopied");
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = Loc.Format("Status_ClipboardFailed", ex.Message);
-        }
+        bool ok = await ClipboardHelper.CopyImageAsync(_lastPng, _settings.ClipboardFormats);
+        StatusText.Text = ok ? Loc.Get("Status_ImageCopied") : Loc.Get("Status_ClipboardCopyFailed");
     }
 
     private async void CopyText_Click(object sender, RoutedEventArgs e) => await ExtractTextAsync();
@@ -1584,7 +1908,12 @@ public partial class MainWindow : Window
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
         DarkMenuRenderer.Apply(menu);
         var copy = new Forms.ToolStripMenuItem(Loc.Get("Action_CopyImage")) { Enabled = _lastPng is not null };
-        copy.Click += (_, _) => CopyCurrent();
+        copy.Click += async (_, _) =>
+        {
+            if (_lastPng is null) return;
+            bool ok = await ClipboardHelper.CopyImageAsync(_lastPng, _settings.ClipboardFormats);
+            StatusText.Text = ok ? Loc.Get("Status_ImageCopied") : Loc.Get("Status_ClipboardCopyFailed");
+        };
         menu.Items.Add(copy);
 
         var openFolder = new Forms.ToolStripMenuItem("Show in Explorer");

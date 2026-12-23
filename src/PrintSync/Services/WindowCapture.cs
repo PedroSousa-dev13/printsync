@@ -152,6 +152,27 @@ public static class WindowCapture
         return GetWindowInfo(hwnd, ignoreOwnProcess: true);
     }
 
+    /// <summary>
+    /// Captures the foreground window's Title and ProcessName BEFORE PrintSync hides itself (M12 {title}/{app} tokens).
+    /// Ignores PrintSync's own windows/process so capturing from our MainWindow never embeds "PrintSync" as title.
+    /// </summary>
+    public static (string Title, string AppName) GetForegroundTitleAndApp()
+    {
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return ("", "");
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == (uint)Environment.ProcessId) return ("", "");
+            string title = ReadTitle(hwnd, GetWindowTextLength(hwnd));
+            return (title, ResolveProcessName(pid));
+        }
+        catch
+        {
+            return ("", "");
+        }
+    }
+
     private static string LocalizedUntitled() => Localization.Localizer.Instance.Get("Window_Untitled");
 
     private static WindowInfo CreateWindowInfo(IntPtr hWnd, string title, Rectangle rect, uint pid) => new()

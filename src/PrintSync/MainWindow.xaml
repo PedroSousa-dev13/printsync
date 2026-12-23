@@ -96,9 +96,14 @@
                         <TextBlock x:Name="RecentCountText" DockPanel.Dock="Right" Text="0 / 100" Foreground="{StaticResource Dim}" FontSize="10.5" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <Grid Margin="0,8,0,2">
-                        <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged"/>
-                        <TextBlock x:Name="SearchPlaceholder" Text="{local:Loc Recent_SearchPlaceholder}" Foreground="{StaticResource Dim}" FontSize="11.5"
-                                   Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid>
+                            <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged"/>
+                            <TextBlock x:Name="SearchPlaceholder" Text="{local:Loc Recent_SearchPlaceholder}" Foreground="{StaticResource Dim}" FontSize="11.5"
+                                       Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                        <Button Grid.Column="1" x:Name="UploadsButton" Style="{StaticResource WindowButton}" Width="Auto" Padding="6,0" FontSize="10"
+                                Content="{local:Loc Uploads_Title}" Click="Uploads_Click" ToolTip="{local:Loc Uploads_ToolTip}" Margin="4,0,0,0"/>
                     </Grid>
                 </StackPanel>
 

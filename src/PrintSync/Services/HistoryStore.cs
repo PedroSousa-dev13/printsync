@@ -15,6 +15,19 @@ public sealed class CaptureRecord
     public string OcrText { get; init; } = "";
 }
 
+public sealed class UploadRecord
+{
+    public long Id { get; init; }
+    public long? CaptureId { get; init; }
+    public string Provider { get; init; } = "";
+    public string Url { get; init; } = "";
+    public string DirectUrl { get; init; } = "";
+    public string RemoteId { get; init; } = "";
+    public string DeleteToken { get; init; } = "";
+    public string FileName { get; init; } = "";
+    public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;
+}
+
 /// <summary>
 /// Local capture library: PNG files in %LocalAppData%\PrintSync\Library indexed by SQLite.
 /// Keeps at most <see cref="MaxItems"/> newest captures (FIFO).
@@ -86,6 +99,105 @@ public sealed class HistoryStore
             alter.CommandText = "ALTER TABLE captures ADD COLUMN ocr_text TEXT NOT NULL DEFAULT '';";
             alter.ExecuteNonQuery();
         }
+
+        using (var uploadsCmd = conn.CreateCommand())
+        {
+            uploadsCmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS uploads (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    capture_id INTEGER NULL,
+                    provider TEXT NOT NULL,
+                    url TEXT NOT NULL DEFAULT '',
+                    direct_url TEXT NOT NULL DEFAULT '',
+                    remote_id TEXT NOT NULL DEFAULT '',
+                    delete_token TEXT NOT NULL DEFAULT '',
+                    file_name TEXT NOT NULL DEFAULT '',
+                    timestamp TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_uploads_timestamp ON uploads(id DESC);
+                """;
+            uploadsCmd.ExecuteNonQuery();
+        }
+    }
+
+    public UploadRecord AddUpload(UploadRecord record)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO uploads (capture_id, provider, url, direct_url, remote_id, delete_token, file_name, timestamp)
+            VALUES ($capId, $provider, $url, $directUrl, $remoteId, $deleteToken, $fileName, $ts);
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$capId", record.CaptureId.HasValue ? record.CaptureId.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("$provider", record.Provider ?? "");
+        cmd.Parameters.AddWithValue("$url", record.Url ?? "");
+        cmd.Parameters.AddWithValue("$directUrl", record.DirectUrl ?? "");
+        cmd.Parameters.AddWithValue("$remoteId", record.RemoteId ?? "");
+        cmd.Parameters.AddWithValue("$deleteToken", record.DeleteToken ?? "");
+        cmd.Parameters.AddWithValue("$fileName", record.FileName ?? "");
+        cmd.Parameters.AddWithValue("$ts", record.Timestamp.ToString("O"));
+        long id = (long)(cmd.ExecuteScalar() ?? 0L);
+
+        return new UploadRecord
+        {
+            Id = id,
+            CaptureId = record.CaptureId,
+            Provider = record.Provider ?? "",
+            Url = record.Url ?? "",
+            DirectUrl = record.DirectUrl ?? "",
+            RemoteId = record.RemoteId ?? "",
+            DeleteToken = record.DeleteToken ?? "",
+            FileName = record.FileName ?? "",
+            Timestamp = record.Timestamp
+        };
+    }
+
+    public IReadOnlyList<UploadRecord> GetRecentUploads(int limit = 20)
+    {
+        var list = new List<UploadRecord>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, capture_id, provider, url, direct_url, remote_id, delete_token, file_name, timestamp
+            FROM uploads ORDER BY id DESC LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            list.Add(new UploadRecord
+            {
+                Id = reader.GetInt64(0),
+                CaptureId = reader.IsDBNull(1) ? null : reader.GetInt64(1),
+                Provider = reader.GetString(2),
+                Url = reader.GetString(3),
+                DirectUrl = reader.GetString(4),
+                RemoteId = reader.GetString(5),
+                DeleteToken = reader.GetString(6),
+                FileName = reader.GetString(7),
+                Timestamp = DateTimeOffset.Parse(reader.GetString(8))
+            });
+        }
+        return list;
+    }
+
+    /// <summary>Deletes only the local history row (remote deletion is a separate, explicit action).</summary>
+    public void DeleteUpload(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM uploads WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public string? GetLatestCaptureFilePath()
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT file_path FROM captures ORDER BY id DESC LIMIT 1;";
+        return cmd.ExecuteScalar() as string;
     }
 
     public CaptureRecord Add(byte[] pngBytes, int width, int height, string mode, string title)
@@ -178,6 +290,8 @@ public sealed class HistoryStore
             path = cmd.ExecuteScalar() as string;
             cmd.CommandText = "DELETE FROM captures WHERE id = $id;";
             cmd.ExecuteNonQuery();
+            cmd.CommandText = "UPDATE uploads SET capture_id = NULL WHERE capture_id = $id;";
+            cmd.ExecuteNonQuery();
         }
         TryDeleteFile(path);
     }
@@ -206,6 +320,10 @@ public sealed class HistoryStore
             del.CommandText = "DELETE FROM captures WHERE id = $id;";
             del.Parameters.AddWithValue("$id", id);
             del.ExecuteNonQuery();
+            using var unlinkUploads = conn2.CreateCommand();
+            unlinkUploads.CommandText = "UPDATE uploads SET capture_id = NULL WHERE capture_id = $id;";
+            unlinkUploads.Parameters.AddWithValue("$id", id);
+            unlinkUploads.ExecuteNonQuery();
             TryDeleteFile(path);
         }
     }

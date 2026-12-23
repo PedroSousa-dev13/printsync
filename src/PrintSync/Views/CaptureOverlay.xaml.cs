@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Interop;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
 using PrintSync.Services.Localization;
@@ -32,6 +33,10 @@ public partial class CaptureOverlay : Window
     private readonly BitmapSource _screenshot;
     private readonly SelectionSession _session;
     private readonly bool _immediateOnMouseUp;
+    private readonly List<System.Drawing.Size> _fixedSizes = new();
+    private readonly bool _fixedMode;
+    private int _fixedIndex;
+    private bool _fixedFollowCursor = true;
     private readonly List<System.Windows.Shapes.Rectangle> _handleVisuals = new();
     private bool _isPointerDown;
     private Point _lastDipCursor;
@@ -87,10 +92,63 @@ public partial class CaptureOverlay : Window
         };
     }
 
+    /// <summary>Fixed Size mode: selection follows cursor at preset dimensions, keys 1–9 switch presets, click pins.</summary>
+    public CaptureOverlay(BitmapSource screenshot, IReadOnlyList<System.Drawing.Size> fixedSizes)
+        : this(screenshot, immediateOnMouseUp: false)
+    {
+        if (fixedSizes is { Count: > 0 })
+        {
+            _fixedMode = true;
+            _fixedSizes.AddRange(fixedSizes.Take(9));
+            UpdateHintBar();
+            Loaded += (_, _) =>
+            {
+                try
+                {
+                    PointF cursorImgPx = ScreenDipToImagePixel();
+                    _lastDipCursor = new Point(cursorImgPx.X, cursorImgPx.Y);
+                    _session.SetSelection(FixedSizePreset.CenteredAt(cursorImgPx, _fixedSizes[_fixedIndex], _screenshot.PixelWidth, _screenshot.PixelHeight));
+                    _fixedFollowCursor = true;
+                    UpdateVisuals();
+                }
+                catch
+                {
+                    _session.SetSelection(FixedSizePreset.CenteredAt(
+                        new PointF(_screenshot.PixelWidth / 2f, _screenshot.PixelHeight / 2f),
+                        _fixedSizes[_fixedIndex], _screenshot.PixelWidth, _screenshot.PixelHeight));
+                    UpdateVisuals();
+                }
+            };
+        }
+    }
+
+    private PointF ScreenDipToImagePixel()
+    {
+        // Overlay covers the virtual screen starting at (Left, Top) DIPs; map physical cursor to image pixels.
+        double overlayLeftPx = WindowCapture.VirtualScreenX;
+        double overlayTopPx = WindowCapture.VirtualScreenY;
+        double pxX = System.Windows.Forms.Cursor.Position.X - overlayLeftPx;
+        double pxY = System.Windows.Forms.Cursor.Position.Y - overlayTopPx;
+        return new PointF((float)pxX, (float)pxY);
+    }
+
     private void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         Point dip = ClampDip(e.GetPosition(Root));
         _lastDipCursor = dip;
+
+        if (_fixedMode)
+        {
+            if (e.ClickCount >= 2 || !_fixedFollowCursor)
+            {
+                if (TryConfirm()) return;
+            }
+            _fixedFollowCursor = false;
+            PointF cursorPx = ToPixelPoint(dip);
+            _session.SetSelection(FixedSizePreset.CenteredAt(cursorPx, _fixedSizes[_fixedIndex], _screenshot.PixelWidth, _screenshot.PixelHeight));
+            UpdateVisuals();
+            return;
+        }
 
         if (e.ClickCount == 2 && TryConfirm()) return;
 
@@ -104,6 +162,17 @@ public partial class CaptureOverlay : Window
     {
         Point dip = ClampDip(e.GetPosition(Root));
         _lastDipCursor = dip;
+
+        if (_fixedMode)
+        {
+            if (_fixedFollowCursor)
+            {
+                PointF cursorPx = ToPixelPoint(dip);
+                _session.SetSelection(FixedSizePreset.CenteredAt(cursorPx, _fixedSizes[_fixedIndex], _screenshot.PixelWidth, _screenshot.PixelHeight));
+            }
+            UpdateVisuals();
+            return;
+        }
 
         if (_isPointerDown)
         {
@@ -119,6 +188,7 @@ public partial class CaptureOverlay : Window
 
     private void Root_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_fixedMode) return;
         if (!_isPointerDown) return;
         _isPointerDown = false;
         Root.ReleaseMouseCapture();
@@ -136,11 +206,25 @@ public partial class CaptureOverlay : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (_fixedMode && e.Key is >= Key.D1 and <= Key.D9 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            e.Handled = true;
+            int idx = e.Key - Key.D1;
+            if (idx < _fixedSizes.Count)
+            {
+                _fixedIndex = idx;
+                _session.SetSelection(FixedSizePreset.CenteredAt(ToPixelPoint(_lastDipCursor), _fixedSizes[idx], _screenshot.PixelWidth, _screenshot.PixelHeight));
+                UpdateVisuals();
+            }
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Escape:
                 e.Handled = true;
-                if (_session.Escape()) Cancel();
+                if (_fixedMode) Cancel();
+                else if (_session.Escape()) Cancel();
                 else UpdateVisuals();
                 break;
 
@@ -165,6 +249,7 @@ public partial class CaptureOverlay : Window
                 bool resize = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
                 int dx = e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0;
                 int dy = e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0;
+                if (_fixedMode) _fixedFollowCursor = false;
                 if (_session.Nudge(dx, dy, resize))
                 {
                     Magnifier.InvalidateCache();
@@ -232,7 +317,7 @@ public partial class CaptureOverlay : Window
             double badgeLeft = Math.Clamp(dipRect.X, 8, Math.Max(8, Root.ActualWidth - 200));
             SizeBadge.Margin = new Thickness(badgeLeft, badgeTop, 0, 0);
 
-            bool showHandles = _session.State == SelectionState.Adjusting;
+            bool showHandles = _session.State == SelectionState.Adjusting && !_fixedMode;
             for (int i = 0; i < HandleKinds.Length; i++)
             {
                 RectangleF centerF = SelectionSession.GetHandleCenter(HandleKinds[i], sel);
@@ -256,6 +341,12 @@ public partial class CaptureOverlay : Window
 
     private void UpdateHintBar()
     {
+        if (_fixedMode)
+        {
+            HintText.Text = Localizer.Instance.Get("Overlay_HintFixedSize");
+            AspectBadgeText.Text = _fixedIndex + 1 + "/" + Math.Max(1, _fixedSizes.Count);
+            return;
+        }
         string key = _session.State switch
         {
             SelectionState.Adjusting => "Overlay_HintAdjusting",

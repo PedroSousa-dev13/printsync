@@ -3,9 +3,11 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
 using PrintSync.Services.Diagnostics;
+using PrintSync.Services.Destinations;
 using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
 
@@ -45,6 +47,9 @@ public partial class SettingsWindow : Window
 
     private readonly List<CaptureRecipe> _recipes = [];
     private readonly List<WindowCaptureRule> _windowRules = [];
+    private readonly List<string> _autoPostDests = [];
+    private readonly List<TitleFixRule> _titleFixRules = [];
+    private int? _pendingDelayMillisecondsOverride;
     private readonly StartupService _startup = new();
 
     private readonly string _httpTokenProtected;
@@ -198,6 +203,14 @@ public partial class SettingsWindow : Window
         LangEn.Checked += (_, _) => PreviewLanguage(Localizer.English);
         LangPt.Checked += (_, _) => PreviewLanguage(Localizer.Portuguese);
 
+        LoadM12Fields(settings);
+        TemplateBox.TextChanged += (_, _) => UpdateTitlePreview();
+        CleanWindowTitlesToggle.Checked += (_, _) => UpdateTitlePreview();
+        CleanWindowTitlesToggle.Unchecked += (_, _) => UpdateTitlePreview();
+        foreach (var dRadio in new[] { Delay0, Delay1, Delay2, Delay3, Delay5, Delay10 })
+            dRadio.Checked += (_, _) => _pendingDelayMillisecondsOverride = null;
+        ComputeLibraryUsage();
+
         UpdatePrintScreenUi();
         UpdateUploadPanels();
         HotkeyRegionBox.TextChanged += (_, _) => UpdateHotkeyWarning();
@@ -263,6 +276,8 @@ public partial class SettingsWindow : Window
         HotkeyWindowBox.Text = "Alt+PrintScreen";
         HotkeyLastRegionBox.Text = "Shift+PrintScreen";
         CaptureCursorToggle.IsChecked = true; // Greenshot's CaptureMousepointer=True habit
+        SelectComboByTag(TrayLeftActionBox, "context_menu");
+        SelectComboByTag(TrayDoubleActionBox, "open_last_in_explorer");
         UpdateHotkeyWarning();
     }
 
@@ -295,7 +310,13 @@ public partial class SettingsWindow : Window
         if (UiLanguage == preference) return;
         UiLanguage = preference;
         Localizer.Instance.SetLanguagePreference(preference);
+        RefreshM12LocalizedLabels();
         UpdatePrintScreenUi();
+    }
+
+    public void SelectTab(int index)
+    {
+        if (index >= 0 && index < SettingsTabs.Items.Count) SettingsTabs.SelectedIndex = index;
     }
 
     private void PrintScreenToggle_Changed(object sender, RoutedEventArgs e) => UpdatePrintScreenUi();
@@ -425,6 +446,12 @@ public partial class SettingsWindow : Window
         WindowCropRight = ParseIntClamped(WinCropRightBox.Text, WindowCropRight, 0, 500);
         WindowCropBottom = ParseIntClamped(WinCropBottomBox.Text, WindowCropBottom, 0, 500);
         WindowRules = PrintSync.Services.Capture.WindowCaptureRules.NormalizeList(_windowRules);
+        if (_pendingDelayMillisecondsOverride.HasValue)
+        {
+            DelayMilliseconds = _pendingDelayMillisecondsOverride.Value;
+            DelaySeconds = DelayMilliseconds / 1000;
+            _pendingDelayMillisecondsOverride = null;
+        }
 
         DialogResult = true;
     }
@@ -494,6 +521,7 @@ public partial class SettingsWindow : Window
         settings.WindowCropRight = Math.Clamp(WindowCropRight, 0, 500);
         settings.WindowCropBottom = Math.Clamp(WindowCropBottom, 0, 500);
         settings.WindowCaptureRules = PrintSync.Services.Capture.WindowCaptureRules.NormalizeList(WindowRules);
+        ApplyM12ControlsTo(settings);
 
         settings.HttpUploadUrl = HttpUrlBox.Text.Trim();
         settings.HttpFieldName = string.IsNullOrWhiteSpace(HttpFieldBox.Text) ? "file" : HttpFieldBox.Text.Trim();
@@ -532,11 +560,20 @@ public partial class SettingsWindow : Window
         {
             string mode = r.Mode == CaptureRecipe.ModeFullscreen ? loc.Get("Action_Fullscreen")
                 : r.Mode == CaptureRecipe.ModeWindow ? loc.Get("Action_Window") : loc.Get("Action_Region");
-            string post = r.PostAction == CaptureRecipe.PostCopy ? loc.Get("Post_Copy")
-                : r.PostAction == CaptureRecipe.PostEdit ? loc.Get("Post_Edit") : loc.Get("Post_Preview");
+            string post = RecipePostLabel(r.PostAction);
             RecipesList.Items.Add(r.Describe(mode, post));
         }
     }
+
+    private static string RecipePostLabel(string action) => action switch
+    {
+        CaptureRecipe.PostCopy => Localizer.Instance.Get("Post_Copy"),
+        CaptureRecipe.PostEdit => Localizer.Instance.Get("Post_Edit"),
+        CaptureRecipe.PostPicker => Localizer.Instance.Get("PostMode_Picker"),
+        CaptureRecipe.PostSaveDirect => Localizer.Instance.Get("Dest_SaveDirect"),
+        CaptureRecipe.PostUpload => Localizer.Instance.Get("Dest_Upload"),
+        _ => Localizer.Instance.Get("Post_Preview")
+    };
 
     private void AddRecipe_Click(object sender, RoutedEventArgs e)
     {
@@ -545,9 +582,17 @@ public partial class SettingsWindow : Window
             Name = string.IsNullOrWhiteSpace(RecipeNameBox.Text) ? $"Recipe {_recipes.Count + 1}" : RecipeNameBox.Text,
             Mode = RModeFull.IsChecked == true ? CaptureRecipe.ModeFullscreen
                 : RModeWindow.IsChecked == true ? CaptureRecipe.ModeWindow : CaptureRecipe.ModeRegion,
-            DelaySeconds = Delay2.IsChecked == true ? 2 : Delay5.IsChecked == true ? 5 : Delay10.IsChecked == true ? 10 : 0,
+            DelaySeconds = Delay1.IsChecked == true ? 1
+                : Delay2.IsChecked == true ? 2
+                : Delay3.IsChecked == true ? 3
+                : Delay5.IsChecked == true ? 5
+                : Delay10.IsChecked == true ? 10 : 0,
             PostAction = PostCopy.IsChecked == true ? CaptureRecipe.PostCopy
-                : PostEdit.IsChecked == true ? CaptureRecipe.PostEdit : CaptureRecipe.PostPreview
+                : PostEdit.IsChecked == true ? CaptureRecipe.PostEdit
+                : PostPicker.IsChecked == true ? CaptureRecipe.PostPicker
+                : PostSaveDirect.IsChecked == true ? CaptureRecipe.PostSaveDirect
+                : PostUpload.IsChecked == true ? CaptureRecipe.PostUpload
+                : CaptureRecipe.PostPreview
         });
         if (candidate is null) return;
         _recipes.RemoveAll(r => r.Name.Equals(candidate.Name, StringComparison.OrdinalIgnoreCase));
@@ -568,4 +613,345 @@ public partial class SettingsWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    // ----- M12 helpers: post-capture tab, rules, tray actions and Greenshot import -----
+
+    private void LoadM12Fields(AppSettings s)
+    {
+        var loc = Localizer.Instance;
+        PostCaptureModeBox.SelectedIndex = AppSettings.NormalizePostCaptureMode(s.PostCaptureMode) switch
+        {
+            AppSettings.PostModePicker => 1,
+            AppSettings.PostModeAuto => 2,
+            _ => 0
+        };
+
+        FilePolicyBox.SelectedIndex = s.OutputFileIfExists switch
+        {
+            AppSettings.FilePolicyOverwrite => 1,
+            AppSettings.FilePolicyAsk => 2,
+            _ => 0
+        };
+
+        _autoPostDests.Clear();
+        _autoPostDests.AddRange(AppSettings.NormalizeAutoPostDestinations(s.AutoPostDestinations));
+        RefreshAutoPostList();
+
+        SaveToLibraryToggle.IsChecked = s.SaveToLibrary;
+        OutputDirectoryBox.Text = s.EffectiveOutputDirectory;
+        CopyPathOnSaveToggle.IsChecked = s.CopyPathToClipboardOnSave;
+        ClipFormatPng.IsChecked = s.ClipboardFormats.Contains("PNG");
+        ClipFormatDib.IsChecked = s.ClipboardFormats.Contains("DIB");
+        ClipFormatHtml.IsChecked = s.ClipboardFormats.Contains("HTML");
+
+        CleanWindowTitlesToggle.IsChecked = s.CleanWindowTitles;
+        _titleFixRules.Clear();
+        _titleFixRules.AddRange(s.TitleFixRules.Select(r => new TitleFixRule { Pattern = r.Pattern, Replacement = r.Replacement }));
+        RefreshTitleFixList();
+
+        if (string.IsNullOrWhiteSpace(TitlePreviewInputBox.Text)) TitlePreviewInputBox.Text = "Documentação API - Google Chrome";
+        ShowToastToggle.IsChecked = s.ShowToastNotifications;
+        NotificationTimeoutBox.Text = s.NotificationTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        NotificationClickBox.SelectedIndex = AppSettings.NormalizeNotificationClickAction(s.NotificationClickAction) switch
+        {
+            "open_in_editor" => 1,
+            "none" => 2,
+            _ => 0
+        };
+        PlayCameraSoundToggle.IsChecked = s.PlayCameraSound;
+        NotificationSoundBox.Text = string.IsNullOrWhiteSpace(s.NotificationSoundPath) ? "default" : s.NotificationSoundPath;
+
+        FixedSizesBox.Text = string.Join(", ", s.FixedSizes);
+        RefreshM12LocalizedLabels();
+
+        SelectComboByTag(TrayLeftActionBox, AppSettings.NormalizeTrayAction(s.TrayLeftClickAction, "show_main"));
+        SelectComboByTag(TrayDoubleActionBox, AppSettings.NormalizeTrayAction(s.TrayDoubleClickAction, "none"));
+        UpdateTitlePreview();
+        _ = loc;
+    }
+
+    private void RefreshM12LocalizedLabels()
+    {
+        var loc = Localizer.Instance;
+        PostItemPreview.Content = loc.Get("PostMode_Preview");
+        PostItemPicker.Content = loc.Get("PostMode_Picker");
+        PostItemAuto.Content = loc.Get("PostMode_Auto");
+        PolicyAutoRenameItem.Content = loc.Get("FilePolicy_AutoRename");
+        PolicyOverwriteItem.Content = loc.Get("FilePolicy_Overwrite");
+        PolicyAskItem.Content = loc.Get("FilePolicy_Ask");
+
+        if (AutoPostAvailableBox is not null)
+        {
+            int selected = AutoPostAvailableBox.SelectedIndex;
+            AutoPostAvailableBox.Items.Clear();
+            foreach (string id in AppSettings.KnownPostDestinationIds)
+                AutoPostAvailableBox.Items.Add(new ComboBoxItem { Tag = id, Content = DestinationCatalog.LabelFor(id) });
+            AutoPostAvailableBox.SelectedIndex = selected >= 0 && selected < AutoPostAvailableBox.Items.Count ? selected : 0;
+        }
+
+        PopulateTrayCombo(TrayLeftActionBox);
+        PopulateTrayCombo(TrayDoubleActionBox);
+        RefreshAutoPostList();
+        RefreshRecipesList();
+    }
+
+    private static void PopulateTrayCombo(ComboBox box)
+    {
+        string? currentTag = (box.SelectedItem as ComboBoxItem)?.Tag as string;
+        box.Items.Clear();
+        foreach (string action in AppSettings.SupportedTrayActions)
+            box.Items.Add(new ComboBoxItem { Tag = action, Content = TrayActionLabel(action) });
+        if (currentTag is not null) SelectComboByTag(box, currentTag);
+        else box.SelectedIndex = 0;
+    }
+
+    private static void SelectComboByTag(ComboBox box, string tag)
+    {
+        for (int i = 0; i < box.Items.Count; i++)
+        {
+            if (box.Items[i] is ComboBoxItem item && string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedIndex = i;
+                return;
+            }
+        }
+        if (box.Items.Count > 0) box.SelectedIndex = 0;
+    }
+
+    private static string? GetComboTag(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    private static string TrayActionLabel(string action) => action switch
+    {
+        "context_menu" => Localizer.Instance.Get("TrayAct_ContextMenu"),
+        "show_main" => Localizer.Instance.Get("TrayAct_ShowMain"),
+        "capture_region" => Localizer.Instance.Get("TrayAct_CaptureRegion"),
+        "capture_last_region" => Localizer.Instance.Get("TrayAct_CaptureLastRegion"),
+        "capture_window_pick" => Localizer.Instance.Get("TrayAct_CaptureWindowPick"),
+        "capture_fullscreen" => Localizer.Instance.Get("TrayAct_CaptureFullscreen"),
+        "capture_clipboard" => Localizer.Instance.Get("TrayAct_CaptureClipboard"),
+        "open_last_in_explorer" => Localizer.Instance.Get("TrayAct_OpenLastInExplorer"),
+        "open_last_in_editor" => Localizer.Instance.Get("TrayAct_OpenLastInEditor"),
+        "open_settings" => Localizer.Instance.Get("TrayAct_OpenSettings"),
+        _ => Localizer.Instance.Get("TrayAct_None")
+    };
+
+    private void ApplyM12ControlsTo(AppSettings s)
+    {
+        s.PostCaptureMode = AppSettings.NormalizePostCaptureMode(GetComboTag(PostCaptureModeBox));
+        s.AutoPostDestinations = AppSettings.NormalizeAutoPostDestinations(_autoPostDests);
+        s.SaveToLibrary = SaveToLibraryToggle.IsChecked == true;
+        s.OutputDirectory = string.IsNullOrWhiteSpace(OutputDirectoryBox.Text) ? s.EffectiveOutputDirectory : OutputDirectoryBox.Text.Trim();
+        s.OutputFileIfExists = AppSettings.NormalizeFilePolicy(GetComboTag(FilePolicyBox));
+        s.CopyPathToClipboardOnSave = CopyPathOnSaveToggle.IsChecked == true;
+
+        var formats = new List<string>();
+        if (ClipFormatPng.IsChecked == true) formats.Add("PNG");
+        if (ClipFormatDib.IsChecked == true) formats.Add("DIB");
+        if (ClipFormatHtml.IsChecked == true) formats.Add("HTML");
+        s.ClipboardFormats = AppSettings.NormalizeClipboardFormats(formats);
+
+        s.CleanWindowTitles = CleanWindowTitlesToggle.IsChecked == true;
+        s.TitleFixRules = TitleFixRules.NormalizeList(_titleFixRules);
+
+        s.ShowToastNotifications = ShowToastToggle.IsChecked == true;
+        s.NotificationTimeoutSeconds = ParseIntClamped(NotificationTimeoutBox.Text, 6, 2, 60);
+        s.NotificationClickAction = AppSettings.NormalizeNotificationClickAction(GetComboTag(NotificationClickBox));
+        s.PlayCameraSound = PlayCameraSoundToggle.IsChecked == true;
+        string soundPath = NotificationSoundBox.Text.Trim();
+        s.NotificationSoundPath = soundPath.Length == 0 || soundPath.Equals("default", StringComparison.OrdinalIgnoreCase) ? "default" : soundPath;
+
+        s.TrayLeftClickAction = AppSettings.NormalizeTrayAction(GetComboTag(TrayLeftActionBox), "show_main");
+        s.TrayDoubleClickAction = AppSettings.NormalizeTrayAction(GetComboTag(TrayDoubleActionBox), "none");
+
+        string[] rawSizes = (FixedSizesBox.Text ?? "")
+            .Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        s.FixedSizes = FixedSizePreset.NormalizeStrings(rawSizes);
+    }
+
+    private void RefreshAutoPostList()
+    {
+        if (AutoPostList is null) return;
+        AutoPostList.Items.Clear();
+        for (int i = 0; i < _autoPostDests.Count; i++)
+            AutoPostList.Items.Add($"{i + 1}. {DestinationCatalog.LabelFor(_autoPostDests[i])} ({_autoPostDests[i]})");
+    }
+
+    private void AddAutoDest_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetComboTag(AutoPostAvailableBox) is not { Length: > 0 } id) return;
+        string clean = id.Trim().ToLowerInvariant();
+        if (!_autoPostDests.Contains(clean) && _autoPostDests.Count < 16)
+            _autoPostDests.Add(clean);
+        RefreshAutoPostList();
+    }
+
+    private void RemoveAutoDest_Click(object sender, RoutedEventArgs e)
+    {
+        int idx = AutoPostList.SelectedIndex;
+        if (idx >= 0 && idx < _autoPostDests.Count)
+        {
+            _autoPostDests.RemoveAt(idx);
+            RefreshAutoPostList();
+        }
+    }
+
+    private void MoveAutoDestUp_Click(object sender, RoutedEventArgs e)
+    {
+        int idx = AutoPostList.SelectedIndex;
+        if (idx > 0 && idx < _autoPostDests.Count)
+        {
+            (_autoPostDests[idx - 1], _autoPostDests[idx]) = (_autoPostDests[idx], _autoPostDests[idx - 1]);
+            RefreshAutoPostList();
+            AutoPostList.SelectedIndex = idx - 1;
+        }
+    }
+
+    private void BrowseOutputDir_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new OpenFolderDialog
+            {
+                Title = Localizer.Instance.Get("Settings_OutputDirectory"),
+                InitialDirectory = Directory.Exists(OutputDirectoryBox.Text) ? OutputDirectoryBox.Text : null
+            };
+            if (dialog.ShowDialog(this) == true) OutputDirectoryBox.Text = dialog.FolderName;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsStatusText.Text = ex.Message;
+        }
+    }
+
+    private void RefreshTitleFixList()
+    {
+        if (TitleFixRulesList is null) return;
+        TitleFixRulesList.Items.Clear();
+        foreach (var r in _titleFixRules)
+            TitleFixRulesList.Items.Add($"/{r.Pattern}/  →  \"{r.Replacement}\"");
+        UpdateTitlePreview();
+    }
+
+    private void AddTitleFix_Click(object sender, RoutedEventArgs e)
+    {
+        string pat = TitleFixPatternBox.Text.Trim();
+        if (pat.Length == 0) return;
+        _titleFixRules.Add(new TitleFixRule { Pattern = pat, Replacement = TitleFixReplacementBox.Text });
+        _titleFixRules.RemoveAll(r => string.IsNullOrWhiteSpace(r.Pattern));
+        TitleFixPatternBox.Text = "";
+        TitleFixReplacementBox.Text = "";
+        RefreshTitleFixList();
+    }
+
+    private void RemoveTitleFix_Click(object sender, RoutedEventArgs e)
+    {
+        int idx = TitleFixRulesList.SelectedIndex;
+        if (idx >= 0 && idx < _titleFixRules.Count)
+        {
+            _titleFixRules.RemoveAt(idx);
+            RefreshTitleFixList();
+        }
+    }
+
+    private void ResetTitleFix_Click(object sender, RoutedEventArgs e)
+    {
+        _titleFixRules.Clear();
+        _titleFixRules.AddRange(TitleFixRules.Defaults());
+        RefreshTitleFixList();
+    }
+
+    private void TitlePreview_Changed(object sender, TextChangedEventArgs e) => UpdateTitlePreview();
+
+    private void UpdateTitlePreview()
+    {
+        if (TitlePreviewResultText is null || TitlePreviewInputBox is null || TemplateBox is null) return;
+        string template = TemplateBox.Text.Trim();
+        if (template.Length == 0) template = global::PrintSync.Services.FilenameTemplate.DefaultTemplate;
+        var ctx = new FilenameContext
+        {
+            Now = DateTime.Now,
+            Title = TitlePreviewInputBox.Text,
+            AppName = "chrome",
+            Mode = "region",
+            Width = 1280,
+            Height = 720,
+            Counter = 1
+        };
+        string result = global::PrintSync.Services.FilenameTemplate.Expand(template, ctx, _titleFixRules, CleanWindowTitlesToggle.IsChecked == true);
+        string cleanTitle = global::PrintSync.Services.FilenameTemplate.CleanTitle(TitlePreviewInputBox.Text, _titleFixRules, CleanWindowTitlesToggle.IsChecked == true);
+        TitlePreviewResultText.Text = $"\"{cleanTitle}\"  →  {result}";
+    }
+
+    private void ComputeLibraryUsage()
+    {
+        try
+        {
+            string libDir = Path.Combine(AppSettings.DataDirectory, "Library");
+            long bytes = 0;
+            int count = 0;
+            if (Directory.Exists(libDir))
+            {
+                foreach (string f in Directory.EnumerateFiles(libDir, "*.*", SearchOption.TopDirectoryOnly))
+                {
+                    try { bytes += new FileInfo(f).Length; count++; } catch { }
+                }
+            }
+            double mb = bytes / (1024.0 * 1024.0);
+            LibraryDiskUsageText.Text = Localizer.Instance.Format("Settings_LibraryUsageFmt", count, mb.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture));
+        }
+        catch
+        {
+            LibraryDiskUsageText.Text = "";
+        }
+    }
+
+    private void ImportGreenshot_Click(object sender, RoutedEventArgs e)
+    {
+        // Build a snapshot of current dialog values so preview shows accurate before -> after lines.
+        var snapshot = AppSettings.Load(AppSettings.SettingsPath);
+        snapshot.Language = UiLanguage;
+        string template = TemplateBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(template)) snapshot.FilenameTemplate = template;
+        snapshot.CaptureMousepointer = CaptureCursorToggle.IsChecked == true;
+        snapshot.ScreenCaptureMode = ScreenModeFixed.IsChecked == true ? "fixed" : "auto";
+        snapshot.FixedMonitorIndex = FixedMonitorBox.SelectedIndex >= 0 ? FixedMonitorBox.SelectedIndex : 0;
+        snapshot.WindowCaptureMode = GetComboTag(WindowModeBox) ?? "auto";
+        snapshot.WindowTransparentCorners = WindowTransparentCornersToggle.IsChecked == true;
+        snapshot.Hotkeys = new HotkeySettings
+        {
+            Region = HotkeyRegionBox.Text.Trim(),
+            Fullscreen = HotkeyFullscreenBox.Text.Trim(),
+            Window = HotkeyWindowBox.Text.Trim(),
+            Additional = new Dictionary<string, string>
+            {
+                [HotkeySettings.ActionLastRegion] = HotkeyLastRegionBox.Text.Trim(),
+                [HotkeySettings.ActionActiveWindow] = HotkeyActiveWindowBox.Text.Trim(),
+                [HotkeySettings.ActionClipboardImage] = HotkeyClipboardBox.Text.Trim()
+            }
+        }.Normalize();
+        ApplyM12ControlsTo(snapshot);
+
+        var dlg = new ImportGreenshotWindow(snapshot) { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.PreviewResult is not { } preview) return;
+
+        preview.ApplyTo(snapshot);
+
+        // Reflect imported values back into the Settings controls and persist immediately by closing Settings.
+        TemplateBox.Text = snapshot.FilenameTemplate;
+        CaptureCursorToggle.IsChecked = snapshot.CaptureMousepointer;
+        (snapshot.ScreenCaptureMode == "fixed" ? ScreenModeFixed : ScreenModeAuto).IsChecked = true;
+        FixedMonitorBox.SelectedIndex = Math.Max(0, snapshot.FixedMonitorIndex);
+        WindowModeBox.SelectedIndex = snapshot.WindowCaptureMode switch { "screen" => 1, "printwindow" => 2, _ => 0 };
+        WindowTransparentCornersToggle.IsChecked = snapshot.WindowTransparentCorners;
+        HotkeyRegionBox.Text = snapshot.Hotkeys.Region;
+        HotkeyFullscreenBox.Text = snapshot.Hotkeys.Fullscreen;
+        HotkeyWindowBox.Text = snapshot.Hotkeys.Window;
+        HotkeyLastRegionBox.Text = snapshot.Hotkeys.Additional.TryGetValue(HotkeySettings.ActionLastRegion, out string? lr) ? lr : "";
+        (snapshot.DelaySeconds switch { 1 => Delay1, 2 => Delay2, 3 => Delay3, 5 => Delay5, 10 => Delay10, _ => Delay0 }).IsChecked = true;
+        _pendingDelayMillisecondsOverride = snapshot.DelayMilliseconds;
+
+        LoadM12Fields(snapshot);
+        UpdateHotkeyWarning();
+        Save_Click(sender, e);
+    }
 }
