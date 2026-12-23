@@ -43,6 +43,7 @@ public partial class EditorWindow : Window
         UpdateSizeText();
         UpdateHint();
         RenderPreview();
+        PrintSync.Services.Localization.Localizer.Instance.LanguageChanged += (_, _) => UpdateHint();
     }
 
     private static Brush Freeze(Brush brush)
@@ -69,17 +70,18 @@ public partial class EditorWindow : Window
 
     private void UpdateHint()
     {
+        var loc = PrintSync.Services.Localization.Localizer.Instance;
         HintText.Text = _tool switch
         {
-            Tool.Arrow => "Arrow: drag from the start to the tip.",
-            Tool.Rectangle => "Rectangle: drag to draw an outline.",
-            Tool.Ellipse => "Ellipse: drag to draw an outline.",
-            Tool.Line => "Line: drag from start to end.",
-            Tool.Text => "Text: click where the text should start.",
-            Tool.Blur => "Blur: drag over sensitive information to blur it.",
-            Tool.Pixelate => "Pixelate: drag over sensitive information to pixelate it.",
-            Tool.Blackout => "Blackout: drag to cover sensitive information with solid black.",
-            Tool.Crop => "Crop: drag a rectangle around the part to keep.",
+            Tool.Arrow => loc.Get("Editor_Hint_Arrow"),
+            Tool.Rectangle => loc.Get("Editor_Hint_Rectangle"),
+            Tool.Ellipse => loc.Get("Editor_Hint_Ellipse"),
+            Tool.Line => loc.Get("Editor_Hint_Line"),
+            Tool.Text => loc.Get("Editor_Hint_Text"),
+            Tool.Blur => loc.Get("Editor_Hint_Blur"),
+            Tool.Pixelate => loc.Get("Editor_Hint_Pixelate"),
+            Tool.Blackout => loc.Get("Editor_Hint_Blackout"),
+            Tool.Crop => loc.Get("Editor_Hint_Crop"),
             _ => ""
         };
     }

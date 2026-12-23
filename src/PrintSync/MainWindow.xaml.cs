@@ -105,8 +105,35 @@ public partial class MainWindow : Window
         _source?.AddHook(WndProc);
         RegisterHotkeys();
         ApplyPrintScreenOnStartup();
-        if (!_settings.OnboardingCompleted)
+        if (App.StartMinimized)
+        {
+            Hide();
+            App.StartMinimized = false;
+        }
+        else if (!_settings.OnboardingCompleted)
+        {
             Dispatcher.BeginInvoke(new Action(ShowOnboarding));
+        }
+
+        if (App.OpenFilePath is string openPath)
+        {
+            App.OpenFilePath = null;
+            Dispatcher.BeginInvoke(new Action(() => OpenExternalImage(openPath)));
+        }
+    }
+
+    private void OpenExternalImage(string path)
+    {
+        try
+        {
+            using Bitmap bmp = new(path);
+            SetCapture(bmp, "Opened", Path.GetFileName(path));
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)

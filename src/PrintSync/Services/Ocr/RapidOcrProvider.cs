@@ -59,14 +59,9 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
         {
             if (_engine is not null) return _engine;
 
-            // Normally next to the executable; when hosted by another project (e.g. tests) the
-            // models are copied next to PrintSync.dll instead.
-            string[] roots = [AppContext.BaseDirectory, Path.GetDirectoryName(typeof(RapidOcrProvider).Assembly.Location) ?? ""];
-            string? modelsDir = roots
-                .Select(root => Path.Combine(root, "models", "v5"))
-                .FirstOrDefault(dir => File.Exists(Path.Combine(dir, "latin_PP-OCRv5_rec_mobile_infer.onnx")));
-            if (modelsDir is null)
-                throw new FileNotFoundException("RapidOCR models are missing from the models/v5 folder.");
+            // Models are copied to the output/publish folder next to the executable (also in tests).
+            // AppContext.BaseDirectory works in both normal and single-file publishes.
+            string modelsDir = Path.Combine(AppContext.BaseDirectory, "models", "v5");
 
             // Pass absolute paths: the parameterless InitModels() resolves "models/v5" against
             // the process working directory, which is not guaranteed to be the app folder.

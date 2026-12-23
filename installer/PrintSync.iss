@@ -1,0 +1,67 @@
+; PrintSync — Inno Setup 6 installer script
+; Build from repo root with:
+;   iscc /DMyAppVersion=1.0.0 installer\PrintSync.iss
+; Expects a self-contained publish at publish\win-x64 (see scripts\build-release.ps1).
+
+#define MyAppName "PrintSync"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
+#define MyAppPublisher "PrintSync"
+#define MyAppExeName "PrintSync.exe"
+#define MyAppAssocName "PrintSync"
+
+[Setup]
+AppId={{8F2C9D14-7B3A-4E52-9C61-2D4A5E8B1F30}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={autopf}\{#MyAppName}
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+AllowNoIcons=yes
+LicenseFile=..\LICENSE-MIT
+OutputDir=..\artifacts
+OutputBaseFilename=PrintSync-{#MyAppVersion}-Setup
+SetupIconFile=..\src\PrintSync\Assets\PrintSync.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=force
+RestartApplications=notallowed
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "startup"; Description: "{cm:RunAtStartup}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "..\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--minimized"; Tasks: startup; IconFilename: "{app}\{#MyAppExeName}"
+
+[Registry]
+; Register an "Open with PrintSync" action for PNG/JPG/WebP images.
+Root: HKCU; Subkey: "Software\Classes\PrintSync.Image\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[CustomMessages]
+english.RunAtStartup=Launch PrintSync when I sign in to Windows
+portuguese.RunAtStartup=Iniciar o PrintSync ao entrar no Windows

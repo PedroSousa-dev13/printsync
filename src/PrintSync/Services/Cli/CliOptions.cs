@@ -1,18 +1,22 @@
+using System.IO;
+
 namespace PrintSync.Services.Cli;
 
 public enum CliMode { RunApp, Capture, Ocr, Mcp }
 
 /// <summary>Parsed command-line request for CLI/MCP automation mode.</summary>
-public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? OutputPath, int DelaySeconds, string? InputImage, bool CopyToClipboard)
+public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? OutputPath, int DelaySeconds, string? InputImage, bool CopyToClipboard, bool StartMinimized = false, string? OpenFile = null)
 {
     public static CliOptions Parse(string[] args)
     {
+        string? openFile = null;
         string? capture = null;
         string? outPath = null;
         int delay = 0;
         string? ocrPath = null;
         bool mcp = false;
         bool copy = false;
+        bool minimized = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -37,6 +41,14 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
                 case "--copy":
                     copy = true;
                     break;
+                case "--minimized":
+                    minimized = true;
+                    break;
+                default:
+                    // Positional file path (from "Open with PrintSync" shell association).
+                    if (!a.StartsWith("--", StringComparison.Ordinal) && openFile is null && File.Exists(a))
+                        openFile = a;
+                    break;
             }
         }
 
@@ -47,6 +59,6 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
             string target = capture is "window" or "window-foreground" ? "window" : "screen";
             return new CliOptions(CliMode.Capture, target, outPath, delay, null, copy);
         }
-        return new CliOptions(CliMode.RunApp, "", null, 0, null, false);
+        return new CliOptions(CliMode.RunApp, "", null, 0, null, false, minimized, openFile);
     }
 }

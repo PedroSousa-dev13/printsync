@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones M1 through M6 are implemented. Current features:
+All planned milestones M1 through M7 are implemented (v1.0.0). Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -42,12 +42,17 @@ Example MCP configuration entry:
 }
 ```
 
-See the roadmap below for what comes next.
+- **Distribution & polish (M7):**
+  - **Run at Windows startup** option in Settings (HKCU Run entry, starts minimized in the tray via `--minimized`).
+  - **Self-contained single-file** publish for `win-x64` (no .NET runtime required on target machines; ONNX models ship alongside the exe).
+  - **Installer** (Inno Setup, `installer/PrintSync.iss`) with English / pt-PT wizard, desktop/start-menu shortcuts, optional startup entry, and "Open with PrintSync" association for PNG/JPG/WebP (`PrintSync.exe <image>` opens it in the app).
+  - **CI/CD**: GitLab CI (`.gitlab-ci.yml`) and GitHub Actions (`.github/workflows/ci.yml`, `release.yml`) for build, test, portable zip and tagged releases.
+  - Editor, text prompt and capture overlays are fully localized in **English** and **Português (pt-PT)**.
 
 ## Requirements
 
 - Windows 10 / 11 (x64)
-- [.NET 10 SDK](https://dotnet.microsoft.com/) to build from source
+- [.NET 10 SDK](https://dotnet.microsoft.com/) to build from source (not needed to run the published build)
 
 ## Build and run
 
@@ -57,6 +62,22 @@ dotnet test PrintSync.slnx
 dotnet run --project src/PrintSync/PrintSync.csproj
 ```
 
+## Release build
+
+Produces a self-contained single-file `PrintSync.exe` (plus `models/v5`), a portable zip and — if Inno Setup 6 is installed — a setup wizard in `artifacts/`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version 1.0.0
+```
+
+Or publish only:
+
+```powershell
+dotnet publish src/PrintSync/PrintSync.csproj -c Release -o publish/win-x64
+```
+
+To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 installer\PrintSync.iss`.
+
 ## Roadmap
 
 - **M1 — Capture core:** done — region / full screen / window capture (click-to-pick + window list), configurable delay, system tray, recent-captures library (auto-save, max 100, SQLite index), configurable filename template
@@ -65,6 +86,7 @@ dotnet run --project src/PrintSync/PrintSync.csproj
 - **M4 — Export & sharing:** done — PNG/JPG/WebP export, filename templates, generic HTTP / webhook / S3 (SigV4) uploaders, DPAPI-protected tokens
 - **M5 — Branding & UX:** done — polished dark theme and dark context menus, custom icon, first-run onboarding guide, live i18n (English / pt-PT / automatic), language & library settings
 - **M6 — Advanced:** done — scrolling window capture with overlap stitching, native animated GIF region recording (GIF89a/LZW), capture recipes, CLI (`--capture` / `--ocr`) and MCP stdio server (`--mcp`)
+- **M7 — Distribution & polish (v1.0.0):** done — run-at-Windows-startup setting, self-contained single-file `win-x64` publish, Inno Setup installer, GitLab CI + GitHub Actions CI/Release, full EN/pt-PT localization including editor and overlays
 
 ## Third-party libraries
 

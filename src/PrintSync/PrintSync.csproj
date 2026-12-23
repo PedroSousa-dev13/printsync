@@ -9,6 +9,26 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\PrintSync.ico</ApplicationIcon>
     <StartupObject>PrintSync.Program</StartupObject>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>PrintSync</Product>
+    <Company>PrintSync</Company>
+    <Description>Fast local-first screenshot capture, editing, OCR and sharing tool.</Description>
+  </PropertyGroup>
+
+  <!-- Release publishing: self-contained single-file for Windows x64; native libs
+       (ONNX Runtime, SkiaSharp) are extracted alongside the exe and ONNX models
+       stay on disk so RapidOCR can load them without unpacking. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,0 +1,35 @@
+stages:
+  - test
+  - publish
+
+variables:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+default:
+  tags:
+    - windows
+
+test:
+  stage: test
+  script:
+    - dotnet restore PrintSync.slnx
+    - dotnet build PrintSync.slnx -c Release --no-restore
+    - dotnet test PrintSync.slnx -c Release --no-build
+
+publish:win-x64:
+  stage: publish
+  needs: [test]
+  only:
+    - main
+    - tags
+  script:
+    - dotnet publish src/PrintSync/PrintSync.csproj -c Release -o publish/win-x64
+    - New-Item -ItemType Directory -Force artifacts | Out-Null
+    - Compress-Archive -Path 'publish\win-x64\*' -DestinationPath 'artifacts\PrintSync-win-x64.zip'
+  artifacts:
+    name: "PrintSync-win-x64"
+    paths:
+      - publish/win-x64/
+      - artifacts/*.zip
+    expire_in: 30 days

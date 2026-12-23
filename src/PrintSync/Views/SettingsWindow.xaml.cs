@@ -24,8 +24,10 @@ public partial class SettingsWindow : Window
     public bool ShowOnboardingRequested { get; private set; }
     public int GifDurationSeconds { get; private set; } = 5;
     public List<CaptureRecipe> Recipes { get; private set; } = [];
+    public bool? RunAtStartup { get; private set; }
 
     private readonly List<CaptureRecipe> _recipes = [];
+    private readonly StartupService _startup = new();
 
     private readonly string _httpTokenProtected;
     private readonly string _webhookTokenProtected;
@@ -111,6 +113,7 @@ public partial class SettingsWindow : Window
         S3PublicUrlBox.Text = settings.S3PublicBaseUrl;
 
         PrintScreenToggle.IsChecked = settings.UsePrintScreenKey;
+        StartupToggle.IsChecked = _startup.IsEnabled(_startup.BuildCommand());
 
         // Live preview of language choice while editing settings.
         LangSystem.Checked += (_, _) => PreviewLanguage(Localizer.SystemPreference);
@@ -217,6 +220,7 @@ public partial class SettingsWindow : Window
         MaxHistory = history;
         GifDurationSeconds = Gif3.IsChecked == true ? 3 : Gif8.IsChecked == true ? 8 : 5;
         Recipes = CaptureRecipe.NormalizeList(_recipes);
+        RunAtStartup = StartupToggle.IsChecked == true;
 
         DialogResult = true;
     }
@@ -255,6 +259,12 @@ public partial class SettingsWindow : Window
             : SecretProtector.Protect(S3SecretBox.Password);
         settings.S3KeyPrefix = S3PrefixBox.Text.Trim();
         settings.S3PublicBaseUrl = S3PublicUrlBox.Text.Trim();
+
+        if (RunAtStartup.HasValue)
+        {
+            try { _startup.SetEnabled(RunAtStartup.Value); }
+            catch { /* Best-effort: registry may be locked by policy. */ }
+        }
     }
 
     private void RefreshRecipesList()

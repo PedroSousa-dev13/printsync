@@ -53,6 +53,10 @@
                 <Button Style="{StaticResource GhostAction}" Content="{local:Loc Settings_ReopenOnboarding}" Click="Onboarding_Click" Padding="14,8" FontSize="12.5" Margin="8,0,0,0"/>
             </StackPanel>
 
+            <TextBlock Text="{local:Loc Settings_Startup}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
+            <CheckBox x:Name="StartupToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_RunAtStartup}"/>
+            <TextBlock Text="{local:Loc Settings_StartupHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"/>
+
             <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
 
             <TextBlock Text="{local:Loc Settings_GifDuration}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>

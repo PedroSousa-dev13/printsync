@@ -27,6 +27,8 @@ public static class Program
         CliOptions options = CliOptions.Parse(args);
         if (options.Mode == CliMode.RunApp)
         {
+            App.StartMinimized = options.StartMinimized;
+            App.OpenFilePath = options.OpenFile;
             var app = new App();
             app.InitializeComponent();
             app.Run();

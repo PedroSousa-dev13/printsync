@@ -53,7 +53,7 @@ public sealed class McpProtocol
                     {
                         ["protocolVersion"] = string.IsNullOrWhiteSpace(requested) ? DefaultProtocolVersion : requested,
                         ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                        ["serverInfo"] = new JsonObject { ["name"] = "printsync", ["version"] = "0.1.0" }
+                        ["serverInfo"] = new JsonObject { ["name"] = "printsync", ["version"] = "1.0.0" }
                     });
                 case "ping":
                     return isNotification ? null : ResultResponse(idNode, new JsonObject());

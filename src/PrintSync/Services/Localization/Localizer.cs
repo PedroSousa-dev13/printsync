@@ -199,6 +199,9 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Settings_MaxHistory"] = "Captures kept in local library",
         ["Settings_OpenLibrary"] = "Open library folder",
         ["Settings_ReopenOnboarding"] = "Show welcome guide",
+        ["Settings_Startup"] = "STARTUP",
+        ["Settings_RunAtStartup"] = "Run PrintSync when I sign in to Windows",
+        ["Settings_StartupHint"] = "Starts minimized in the system tray so your capture hotkeys are ready right away.",
         ["Settings_Cancel"] = "Cancel",
 
         // Onboarding
@@ -235,7 +238,42 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Settings_RemoveRecipe"] = "Remove selected",
         ["Post_Preview"] = "Keep preview",
         ["Post_Copy"] = "Copy image",
-        ["Post_Edit"] = "Open editor"
+        ["Post_Edit"] = "Open editor",
+
+        // M7: editor, text prompt and capture overlays
+        ["Editor_Title"] = "Editor",
+        ["Editor_Cancel"] = "Cancel",
+        ["Editor_Apply"] = "Apply",
+        ["Editor_Undo"] = "Undo",
+        ["Editor_UndoTooltip"] = "Undo last edit (Ctrl+Z)",
+        ["Editor_Tool_Arrow"] = "Arrow",
+        ["Editor_Tool_Rectangle"] = "Rectangle",
+        ["Editor_Tool_Ellipse"] = "Ellipse",
+        ["Editor_Tool_Line"] = "Line",
+        ["Editor_Tool_Text"] = "Text",
+        ["Editor_Tool_Blur"] = "Blur",
+        ["Editor_Tool_Pixelate"] = "Pixelate",
+        ["Editor_Tool_Blackout"] = "Blackout",
+        ["Editor_Tool_Crop"] = "Crop",
+        ["Editor_Color_Accent"] = "Accent",
+        ["Editor_Color_Red"] = "Red",
+        ["Editor_Color_Green"] = "Green",
+        ["Editor_Color_Blue"] = "Blue",
+        ["Editor_Color_White"] = "White",
+        ["Editor_Color_Black"] = "Black",
+        ["Editor_Hint_Arrow"] = "Arrow: drag from the start to the tip.",
+        ["Editor_Hint_Rectangle"] = "Rectangle: drag to draw an outline.",
+        ["Editor_Hint_Ellipse"] = "Ellipse: drag to draw an outline.",
+        ["Editor_Hint_Line"] = "Line: drag from start to end.",
+        ["Editor_Hint_Text"] = "Text: click where the text should start.",
+        ["Editor_Hint_Blur"] = "Blur: drag over sensitive information to blur it.",
+        ["Editor_Hint_Pixelate"] = "Pixelate: drag over sensitive information to pixelate it.",
+        ["Editor_Hint_Blackout"] = "Blackout: drag to cover sensitive information with solid black.",
+        ["Editor_Hint_Crop"] = "Crop: drag a rectangle around the part to keep.",
+        ["TextPrompt_Title"] = "Add text",
+        ["TextPrompt_Subtitle"] = "The text is placed where you clicked on the image.",
+        ["Overlay_RegionHint"] = "Drag to capture  ·  Esc to cancel",
+        ["Overlay_WindowHint"] = "Click a window to capture  ·  Esc to cancel"
     };
 
     internal static readonly Dictionary<string, string> PortugueseStrings = new(StringComparer.Ordinal)
@@ -350,6 +388,9 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Settings_MaxHistory"] = "Capturas guardadas na biblioteca local",
         ["Settings_OpenLibrary"] = "Abrir pasta da biblioteca",
         ["Settings_ReopenOnboarding"] = "Mostrar guia inicial",
+        ["Settings_Startup"] = "ARRANQUE",
+        ["Settings_RunAtStartup"] = "Iniciar o PrintSync ao entrar no Windows",
+        ["Settings_StartupHint"] = "Arranca minimizado na bandeja do sistema para os atalhos de captura estarem prontos de imediato.",
         ["Settings_Cancel"] = "Cancelar",
 
         // Onboarding
@@ -386,7 +427,42 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Settings_RemoveRecipe"] = "Remover selecionada",
         ["Post_Preview"] = "Manter pré-visualização",
         ["Post_Copy"] = "Copiar imagem",
-        ["Post_Edit"] = "Abrir no editor"
+        ["Post_Edit"] = "Abrir no editor",
+
+        // M7: editor, caixa de texto e overlays de captura
+        ["Editor_Title"] = "Editor",
+        ["Editor_Cancel"] = "Cancelar",
+        ["Editor_Apply"] = "Aplicar",
+        ["Editor_Undo"] = "Anular",
+        ["Editor_UndoTooltip"] = "Anular a última edição (Ctrl+Z)",
+        ["Editor_Tool_Arrow"] = "Seta",
+        ["Editor_Tool_Rectangle"] = "Retângulo",
+        ["Editor_Tool_Ellipse"] = "Elipse",
+        ["Editor_Tool_Line"] = "Linha",
+        ["Editor_Tool_Text"] = "Texto",
+        ["Editor_Tool_Blur"] = "Desfocar",
+        ["Editor_Tool_Pixelate"] = "Pixelar",
+        ["Editor_Tool_Blackout"] = "Ocultar",
+        ["Editor_Tool_Crop"] = "Recortar",
+        ["Editor_Color_Accent"] = "Destaque",
+        ["Editor_Color_Red"] = "Vermelho",
+        ["Editor_Color_Green"] = "Verde",
+        ["Editor_Color_Blue"] = "Azul",
+        ["Editor_Color_White"] = "Branco",
+        ["Editor_Color_Black"] = "Preto",
+        ["Editor_Hint_Arrow"] = "Seta: arraste do início até à ponta.",
+        ["Editor_Hint_Rectangle"] = "Retângulo: arraste para desenhar um contorno.",
+        ["Editor_Hint_Ellipse"] = "Elipse: arraste para desenhar um contorno.",
+        ["Editor_Hint_Line"] = "Linha: arraste do início ao fim.",
+        ["Editor_Hint_Text"] = "Texto: clique onde o texto deve começar.",
+        ["Editor_Hint_Blur"] = "Desfocar: arraste sobre informação sensível para a desfocar.",
+        ["Editor_Hint_Pixelate"] = "Pixelar: arraste sobre informação sensível para a pixelar.",
+        ["Editor_Hint_Blackout"] = "Ocultar: arraste para cobrir informação sensível a preto.",
+        ["Editor_Hint_Crop"] = "Recortar: arraste um retângulo em redor da parte a manter.",
+        ["TextPrompt_Title"] = "Adicionar texto",
+        ["TextPrompt_Subtitle"] = "O texto é colocado onde clicou na imagem.",
+        ["Overlay_RegionHint"] = "Arraste para capturar  ·  Esc para cancelar",
+        ["Overlay_WindowHint"] = "Clique numa janela para capturar  ·  Esc para cancelar"
     };
 
     // Declared after the string tables so their static initializers run first.
