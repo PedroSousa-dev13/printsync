@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using PrintSync.Services;
 using PrintSync.Services.Cli;
+using PrintSync.Services.Export;
 using PrintSync.Services.Mcp;
 using PrintSync.Services.Ocr;
 
@@ -68,18 +69,39 @@ public static class Program
     {
         if (options.DelaySeconds > 0) await Task.Delay(TimeSpan.FromSeconds(options.DelaySeconds)).ConfigureAwait(false);
 
+        AppSettings settings = AppSettings.Load();
         using Bitmap bmp = CaptureTargetBitmap(options.CaptureTarget);
-        byte[] png = ScreenCapture.ToPng(bmp);
-        string path = options.OutputPath ?? Path.Combine(AppSettings.DataDirectory, "Exports",
-            AppSettings.Load().BuildFileName(DateTime.Now) + ".png");
+        CliCaptureWriteResult result = CliCaptureWriter.Write(bmp, options, settings);
+        if (!result.Written)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                ok = false,
+                error = result.Error,
+                path = result.FullPath
+            }));
+            Console.Out.Flush();
+            Console.Error.Flush();
+            return result.ExitCode;
+        }
 
-        string? fullPath = Path.GetFullPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        await File.WriteAllBytesAsync(fullPath, png).ConfigureAwait(false);
+        if (options.CopyToClipboard) Clipboard.SetImage(ScreenCapture.FromPng(ScreenCapture.ToPng(bmp)));
 
-        if (options.CopyToClipboard) Clipboard.SetImage(ScreenCapture.FromPng(png));
+        if (options.OutputPath is null && settings.TemplateUsesCounter)
+        {
+            try { settings.Save(); } catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+        }
 
-        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, path = fullPath, width = bmp.Width, height = bmp.Height }));
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            ok = true,
+            path = result.FullPath,
+            width = bmp.Width,
+            height = bmp.Height,
+            format = ImageEncoder.Extension(result.Format)
+        }));
+        Console.Out.Flush();
+        Console.Error.Flush();
         return 0;
     }
 
@@ -98,6 +120,8 @@ public static class Program
         if (options.CopyToClipboard && text.Length > 0) Clipboard.SetText(text);
 
         Console.WriteLine(JsonSerializer.Serialize(new { ok = true, text, provider = result.ProviderName }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Console.Out.Flush();
+        Console.Error.Flush();
         return 0;
     }
 

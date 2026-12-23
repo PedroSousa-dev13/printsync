@@ -16,8 +16,13 @@ public readonly record struct HotkeyBinding(uint Modifiers, int VirtualKey)
     public const uint ModWin = 0x0008;
     public const uint ModNoRepeat = 0x4000;
 
-    /// <summary>True when the binding has at least one modifier and a usable virtual key.</summary>
-    public bool IsValid => Modifiers != 0 && VirtualKey is >= 0x20 and <= 0xFE;
+    /// <summary>
+    /// True when the binding has a usable virtual key and either at least one modifier or a safe
+    /// modifier-less special key (PrintScreen or F1–F12). Bare letters/digits require modifiers.
+    /// </summary>
+    public bool IsValid =>
+        VirtualKey is >= 0x20 and <= 0xFE &&
+        (Modifiers != 0 || VirtualKey == 0x2C || VirtualKey is >= 0x70 and <= 0x7B);
 
     /// <summary>Modifiers passed to RegisterHotKey (adds MOD_NOREPEAT).</summary>
     public uint NativeModifiers => Modifiers | ModNoRepeat;

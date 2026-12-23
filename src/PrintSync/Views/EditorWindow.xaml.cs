@@ -101,14 +101,43 @@ public partial class EditorWindow : Window
         UpdateSizeText();
     }
 
-    private void Apply_Click(object sender, RoutedEventArgs e)
+    private void Apply_Click(object sender, RoutedEventArgs e) => ApplyAndClose();
+
+    private void ApplyAndClose()
     {
         using Bitmap bmp = _doc.Render();
         EditedPng = ScreenCapture.ToPng(bmp);
+        _doc.MarkClean();
         DialogResult = true;
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+    private void Cancel_Click(object sender, RoutedEventArgs e) => ConfirmCloseIfDirty();
+
+    private void ConfirmCloseIfDirty()
+    {
+        if (!_doc.IsDirty)
+        {
+            DialogResult = false;
+            return;
+        }
+
+        var loc = PrintSync.Services.Localization.Localizer.Instance;
+        MessageBoxResult choice = MessageBox.Show(
+            this,
+            loc.Get("Editor_UnsavedPrompt"),
+            loc.Get("Editor_UnsavedTitle"),
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question);
+
+        if (choice == MessageBoxResult.Yes)
+        {
+            ApplyAndClose();
+        }
+        else if (choice == MessageBoxResult.No)
+        {
+            DialogResult = false;
+        }
+    }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -124,7 +153,8 @@ public partial class EditorWindow : Window
         }
         else if (e.Key == Key.Escape && !_dragging)
         {
-            DialogResult = false;
+            // Escape never silently throws away edits: clean sessions close, dirty sessions confirm.
+            ConfirmCloseIfDirty();
             e.Handled = true;
         }
     }

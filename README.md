@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0). Current features:
+All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0) and v1.1.1 fixes. Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -27,7 +27,7 @@ All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enha
   - **Scrolling capture** (Scrolling button): pick a window, scrolls it via window messages and stitches frames by overlap detection into one tall PNG (pure bitmap `LockBits` algorithm).
   - **Animated GIF clips** (Record GIF button): select a screen region, record at 10 fps for a configurable duration (3 / 5 / 8 s in Settings) and encode a looping GIF89a with a built-in C# LZW encoder — no external tools.
   - **Capture recipes:** saved mode + delay + post-action combinations (keep preview, copy image, or open in editor), managed in Settings and run from the **Recipes** menu.
-  - **CLI & MCP integration:** headless commands `PrintSync.exe --capture screen|window [--out file.png] [--delay N] [--copy]` and `PrintSync.exe --ocr <image> [--copy]`, plus an MCP stdio server (`PrintSync.exe --mcp`, newline-delimited JSON-RPC) exposing `capture_screen` and `ocr_image` tools.
+  - **CLI & MCP integration:** headless commands `PrintSync.exe --capture screen|window [--out file.png|.jpg|.webp] [--delay N] [--copy] [--force]` and `PrintSync.exe --ocr <image> [--copy]`, plus an MCP stdio server (`PrintSync.exe --mcp`, newline-delimited JSON-RPC) exposing `capture_screen` and `ocr_image` tools. `--out` encodes the format matching its extension (or the configured default export format when omitted/no extension) and normalises the extension to the encoded format; an existing destination file is **never** overwritten unless `--force` is passed (otherwise the command prints `{"ok":false,"error":"file_exists",...}` and returns exit code `3`).
 
 Example MCP configuration entry:
 
@@ -67,7 +67,7 @@ dotnet run --project src/PrintSync/PrintSync.csproj
 Produces a self-contained single-file `PrintSync.exe` (plus `models/v5`), a portable zip and — if Inno Setup 6 is installed — a setup wizard in `artifacts/`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 ```
 
 Or publish only:
@@ -80,6 +80,8 @@ To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 ins
 
 ## Roadmap
 
+> Plano de implementação detalhado para paridade com o Greenshot 1.3.328 e próximos diferenciadores: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) (`v1.1.1` hotfix + M10–M20).
+
 - **M1 — Capture core:** done — region / full screen / window capture (click-to-pick + window list), configurable delay, system tray, recent-captures library (auto-save, max 100, SQLite index), configurable filename template
 - **M2 — Editor & privacy:** done — arrows, shapes, text, crop, blur/pixelate/blackout, undo, PNG metadata stripping
 - **M3 — OCR:** done — pluggable `IOcrProvider`, local RapidOCR/ONNX engine (PP-OCRv5 Latin, bundled models) with Windows OCR fallback, "Copy text", OCR search in history
@@ -89,6 +91,7 @@ To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 ins
 - **M7 — Distribution & polish (v1.0.0):** done — run-at-Windows-startup setting, self-contained single-file `win-x64` publish, Inno Setup installer, GitLab CI + GitHub Actions CI/Release, full EN/pt-PT localization including editor and overlays
 - **M8 — Configurable global hotkeys:** done — user-defined capture shortcuts (region / full screen / window) with parsing, conflict detection, live validation, persisted in `settings.json`, reflected across the main window, onboarding and status line
 - **M9 — Editor power tools:** done — redo stack (Ctrl+Y) and translucent highlight annotation tool, EN/pt-PT localized
+- **v1.1.1 — Hotfix release:** done — real `{counter}` (and `{counter:000}`) filename tokens persisted after actual saves (cancelled dialogs never consume numbers), CLI `--out` respects target format and refuses overwriting without `--force`, history size limit applies immediately on saving Settings, Recent library search matches window title, mode, filename and date as well as OCR text, atomic `settings.json` writes, Editor asks before discarding unsaved edits on Cancel/Esc, modifier-less `PrintScreen` and `F1`–`F12` allowed in hotkeys, release script reads version from `.csproj` and finds Inno Setup installed per-user (`%LOCALAPPDATA%\Programs\Inno Setup 6`), and fixed invalid `RestartApplications` value in `installer/PrintSync.iss` so Inno Setup 6 compiles the installer end-to-end.
 
 ## Third-party libraries
 

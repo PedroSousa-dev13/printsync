@@ -392,6 +392,9 @@ public partial class MainWindow : Window
         {
             ReRegisterHotkeys();
             UpdateHotkeyUi();
+            _history.MaxItems = _settings.MaxHistory;
+            _history.Trim();
+            LoadRecent();
         }
 
         UpdateDelayUi();
@@ -1000,6 +1003,11 @@ public partial class MainWindow : Window
             byte[] encoded = ImageEncoder.Encode(_lastPng, format);
             string path = Path.ChangeExtension(dialog.FileName, ImageEncoder.Extension(format));
             File.WriteAllBytes(path, encoded);
+            if (_settings.TemplateUsesCounter)
+            {
+                _settings.AdvanceFilenameCounter();
+                SaveSettings();
+            }
             StatusText.Text = Loc.Format("Status_Saved", ImageEncoder.DisplayName(format), path);
         }
         catch (Exception ex)
@@ -1032,6 +1040,11 @@ public partial class MainWindow : Window
             string fileName = _settings.BuildFileName(DateTime.Now) + "." + ImageEncoder.Extension(format);
             var request = new UploadRequest(data, fileName, ImageEncoder.MimeType(format), format.ToString().ToLowerInvariant(), width, height);
             UploadResult result = await _upload.UploadAsync(_settings, request);
+            if (_settings.TemplateUsesCounter)
+            {
+                _settings.AdvanceFilenameCounter();
+                SaveSettings();
+            }
 
             if (!string.IsNullOrWhiteSpace(result.Url))
             {
@@ -1081,10 +1094,10 @@ public partial class MainWindow : Window
     private void ApplyRecentFilter()
     {
         string query = SearchBox.Text.Trim();
-        string normalizedQuery = FoldAccents(query);
+        string normalizedQuery = LibraryFilter.FoldAccents(query);
         IEnumerable<RecentItem> matches = query.Length == 0
             ? _allRecent
-            : _allRecent.Where(r => FoldAccents(r.OcrText).Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase));
+            : _allRecent.Where(r => LibraryFilter.Matches(r.OcrText, r.Title, r.Mode, r.FilePath, r.Timestamp, normalizedQuery));
 
         _suppressSelection = true;
         _recent.Clear();
@@ -1097,16 +1110,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Drops combining marks so "ola" matches "Olá" and vice versa.</summary>
-    private static string FoldAccents(string value)
-    {
-        if (string.IsNullOrEmpty(value)) return "";
-        var sb = new System.Text.StringBuilder(value.Length);
-        foreach (char c in value.Normalize(System.Text.NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) sb.Append(c);
-        }
-        return sb.ToString().Normalize(System.Text.NormalizationForm.FormC);
-    }
+    private static string FoldAccents(string value) => LibraryFilter.FoldAccents(value);
 
     private void RecentList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

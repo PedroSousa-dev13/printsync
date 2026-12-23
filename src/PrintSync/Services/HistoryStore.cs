@@ -182,7 +182,8 @@ public sealed class HistoryStore
         TryDeleteFile(path);
     }
 
-    private void Trim()
+    /// <summary>Applies the current <see cref="MaxItems"/> retention limit immediately.</summary>
+    public void Trim()
     {
         var stale = new List<(long Id, string Path)>();
         using (var conn = Open())

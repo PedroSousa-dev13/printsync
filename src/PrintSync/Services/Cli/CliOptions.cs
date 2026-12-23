@@ -7,6 +7,9 @@ public enum CliMode { RunApp, Capture, Ocr, Mcp }
 /// <summary>Parsed command-line request for CLI/MCP automation mode.</summary>
 public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? OutputPath, int DelaySeconds, string? InputImage, bool CopyToClipboard, bool StartMinimized = false, string? OpenFile = null)
 {
+    /// <summary>Allows overwriting an existing --out file. Without this flag existing files are never overwritten.</summary>
+    public bool Force { get; init; }
+
     public static CliOptions Parse(string[] args)
     {
         string? openFile = null;
@@ -17,6 +20,7 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
         bool mcp = false;
         bool copy = false;
         bool minimized = false;
+        bool force = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -41,6 +45,9 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
                 case "--copy":
                     copy = true;
                     break;
+                case "--force":
+                    force = true;
+                    break;
                 case "--minimized":
                     minimized = true;
                     break;
@@ -52,13 +59,13 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
             }
         }
 
-        if (mcp) return new CliOptions(CliMode.Mcp, "", null, 0, null, false);
-        if (ocrPath is not null) return new CliOptions(CliMode.Ocr, "", outPath, delay, ocrPath, copy);
+        if (mcp) return new CliOptions(CliMode.Mcp, "", null, 0, null, false) { Force = force };
+        if (ocrPath is not null) return new CliOptions(CliMode.Ocr, "", outPath, delay, ocrPath, copy) { Force = force };
         if (capture is not null)
         {
             string target = capture is "window" or "window-foreground" ? "window" : "screen";
-            return new CliOptions(CliMode.Capture, target, outPath, delay, null, copy);
+            return new CliOptions(CliMode.Capture, target, outPath, delay, null, copy) { Force = force };
         }
-        return new CliOptions(CliMode.RunApp, "", null, 0, null, false, minimized, openFile);
+        return new CliOptions(CliMode.RunApp, "", null, 0, null, false, minimized, openFile) { Force = force };
     }
 }

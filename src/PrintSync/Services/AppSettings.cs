@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PrintSync.Services;
 
@@ -20,6 +22,9 @@ public sealed class AppSettings
 
     public int DelaySeconds { get; set; }
     public string FilenameTemplate { get; set; } = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
+
+    /// <summary>Persisted value used for the {counter} token in filename templates (always &gt;= 1).</summary>
+    public int FilenameCounter { get; set; } = 1;
 
     /// <summary>Default export/upload image format: png, jpg or webp.</summary>
     public string ExportFormat { get; set; } = ExportPng;
@@ -100,17 +105,19 @@ public sealed class AppSettings
 
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
 
-    public static AppSettings Load()
+    public static AppSettings Load(string? path = null)
     {
+        string settingsFile = string.IsNullOrWhiteSpace(path) ? SettingsPath : path;
         try
         {
-            if (File.Exists(SettingsPath))
+            if (File.Exists(settingsFile))
             {
-                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath));
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settingsFile));
                 if (loaded is not null)
                 {
                     if (!DelayChoices.Contains(loaded.DelaySeconds)) loaded.DelaySeconds = 0;
                     if (string.IsNullOrWhiteSpace(loaded.FilenameTemplate)) loaded.FilenameTemplate = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
+                    if (loaded.FilenameCounter < 1) loaded.FilenameCounter = 1;
                     if (loaded.MaxHistory < 1) loaded.MaxHistory = 100;
                     if (loaded.MaxHistory > 1000) loaded.MaxHistory = 1000;
                     loaded.Language = Localization.Localizer.NormalizePreference(loaded.Language);
@@ -143,23 +150,67 @@ public sealed class AppSettings
         return new AppSettings();
     }
 
-    public void Save()
+    public void Save(string? path = null)
     {
-        Directory.CreateDirectory(DataDirectory);
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+        string targetPath = string.IsNullOrWhiteSpace(path) ? SettingsPath : path;
+        string? directory = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+        // Write to a sibling temp file first and atomically move it into place so an
+        // interrupted write can never truncate or corrupt settings.json.
+        string tempPath = targetPath + ".tmp";
+        try
+        {
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(this, JsonOptions));
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
+        }
     }
 
-    /// <summary>Expands the filename template into a concrete file name without extension.</summary>
-    public string BuildFileName(DateTime now)
+    private static readonly Regex CounterTokenRegex = new(
+        @"\{counter(?::(?<zeros>0+))?\}",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Expands the filename template into a concrete file name without extension.
+    /// Uses <see cref="FilenameCounter"/> for {counter} (or {counter:000}). When advanceCounter
+    /// is true, increments FilenameCounter in memory only — callers persist with Save() after
+    /// the file has actually been written so cancelled dialogs never burn counter numbers.
+    /// </summary>
+    public string BuildFileName(DateTime now, bool advanceCounter = false)
     {
-        string name = FilenameTemplate
+        int currentCounter = Math.Max(1, FilenameCounter);
+        string expanded = CounterTokenRegex.Replace(FilenameTemplate, match =>
+        {
+            Group zeros = match.Groups["zeros"];
+            return zeros.Success && zeros.Value.Length > 0
+                ? currentCounter.ToString(new string('0', zeros.Value.Length), CultureInfo.InvariantCulture)
+                : currentCounter.ToString(CultureInfo.InvariantCulture);
+        });
+
+        string name = expanded
             .Replace("{yyyy-MM-dd_HH-mm-ss}", now.ToString("yyyy-MM-dd_HH-mm-ss"))
             .Replace("{yyyy-MM-dd}", now.ToString("yyyy-MM-dd"))
             .Replace("{HH-mm-ss}", now.ToString("HH-mm-ss"))
-            .Replace("{yyyy}", now.ToString("yyyy"))
-            .Replace("{counter}", "1");
+            .Replace("{yyyy}", now.ToString("yyyy"));
         foreach (char c in Path.GetInvalidFileNameChars())
             name = name.Replace(c, '_');
+
+        if (advanceCounter) FilenameCounter = currentCounter + 1;
         return string.IsNullOrWhiteSpace(name) ? $"PrintSync_{now:yyyy-MM-dd_HH-mm-ss}" : name;
     }
+
+    /// <summary>Increments FilenameCounter in memory after a file using the template was written.</summary>
+    public void AdvanceFilenameCounter()
+    {
+        FilenameCounter = Math.Max(1, FilenameCounter) + 1;
+    }
+
+    /// <summary>True when the configured template includes a {counter} or {counter:000} token.</summary>
+    public bool TemplateUsesCounter =>
+        FilenameTemplate is not null && CounterTokenRegex.IsMatch(FilenameTemplate);
 }

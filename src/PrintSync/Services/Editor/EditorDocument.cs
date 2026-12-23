@@ -18,12 +18,19 @@ public sealed class EditorDocument : IDisposable
     private List<Annotation> _annotations = [];
     private readonly Stack<Snapshot> _undo = [];
     private readonly Stack<Snapshot> _redo = [];
+    private int _baseId;
+    private int _nextBaseId = 1;
+    private int _cleanBaseId;
+    private List<Annotation> _cleanAnnotations = [];
 
-    private sealed record Snapshot(byte[] BasePng, List<Annotation> Annotations);
+    private sealed record Snapshot(int BaseId, byte[] BasePng, List<Annotation> Annotations);
 
     public EditorDocument(byte[] pngBytes)
     {
         _base = Decode(pngBytes);
+        _baseId = 0;
+        _cleanBaseId = 0;
+        _cleanAnnotations = new List<Annotation>(_annotations);
     }
 
     public int Width => _base.Width;
@@ -32,12 +39,28 @@ public sealed class EditorDocument : IDisposable
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
+    /// <summary>
+    /// True when the current image and annotations differ from the last clean point (initial
+    /// load or MarkClean). Undoing back to that point restores IsDirty = false.
+    /// </summary>
+    public bool IsDirty => _baseId != _cleanBaseId || !_annotations.SequenceEqual(_cleanAnnotations);
+
+    /// <summary>Marks the current state as clean (e.g. after saving or applying).</summary>
+    public void MarkClean()
+    {
+        _cleanBaseId = _baseId;
+        _cleanAnnotations = new List<Annotation>(_annotations);
+    }
+
     public int SuggestedStrokeWidth => Math.Max(2, (int)Math.Round(Math.Min(Width, Height) / 320.0));
     public float SuggestedFontSize => (float)Math.Clamp(Math.Min(Width, Height) / 34.0, 16.0, 64.0);
 
+    private Snapshot CurrentSnapshot() =>
+        new(_baseId, ScreenCapture.ToPng(_base), new List<Annotation>(_annotations));
+
     private void PushUndo()
     {
-        _undo.Push(new Snapshot(ScreenCapture.ToPng(_base), new List<Annotation>(_annotations)));
+        _undo.Push(CurrentSnapshot());
     }
 
     public void AddAnnotation(Annotation annotation)
@@ -50,7 +73,7 @@ public sealed class EditorDocument : IDisposable
     public bool Undo()
     {
         if (_undo.Count == 0) return false;
-        _redo.Push(new Snapshot(ScreenCapture.ToPng(_base), new List<Annotation>(_annotations)));
+        _redo.Push(CurrentSnapshot());
         Restore(_undo.Pop());
         return true;
     }
@@ -58,7 +81,7 @@ public sealed class EditorDocument : IDisposable
     public bool Redo()
     {
         if (_redo.Count == 0) return false;
-        _undo.Push(new Snapshot(ScreenCapture.ToPng(_base), new List<Annotation>(_annotations)));
+        _undo.Push(CurrentSnapshot());
         Restore(_redo.Pop());
         return true;
     }
@@ -68,6 +91,7 @@ public sealed class EditorDocument : IDisposable
         Bitmap restored = Decode(snapshot.BasePng);
         _base.Dispose();
         _base = restored;
+        _baseId = snapshot.BaseId;
         _annotations = new List<Annotation>(snapshot.Annotations);
     }
 
@@ -90,6 +114,7 @@ public sealed class EditorDocument : IDisposable
         }
         _base.Dispose();
         _base = cropped;
+        _baseId = _nextBaseId++;
 
         var transformed = new List<Annotation>(_annotations.Count);
         foreach (Annotation annotation in _annotations)

@@ -1,11 +1,11 @@
 ; PrintSync — Inno Setup 6 installer script
 ; Build from repo root with:
-;   iscc /DMyAppVersion=1.0.0 installer\PrintSync.iss
+;   iscc /DMyAppVersion=1.1.1 installer\PrintSync.iss
 ; Expects a self-contained publish at publish\win-x64 (see scripts\build-release.ps1).
 
 #define MyAppName "PrintSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.1.1"
 #endif
 #define MyAppPublisher "PrintSync"
 #define MyAppExeName "PrintSync.exe"
@@ -33,7 +33,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=force
-RestartApplications=notallowed
+RestartApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

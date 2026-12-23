@@ -2,14 +2,14 @@
 .SYNOPSIS
     Builds a self-contained, single-file PrintSync release and (optionally) an Inno Setup installer.
 .PARAMETER Version
-    Version string, e.g. 1.0.0 (defaults to the version in PrintSync.csproj).
+    Version string, e.g. 1.1.1 (defaults to the <Version> in PrintSync.csproj when omitted).
 .PARAMETER SkipInstaller
     Skip iscc if Inno Setup is not installed.
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version 1.0.0
+    powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 #>
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "",
     [switch]$SkipInstaller
 )
 
@@ -18,6 +18,15 @@ $root = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path $root "publish\win-x64"
 $artifactsDir = Join-Path $root "artifacts"
 $project = Join-Path $root "src\PrintSync\PrintSync.csproj"
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    [xml]$projectXml = Get-Content -LiteralPath $project
+    $versionNode = $projectXml.SelectSingleNode("//Version")
+    if ($null -ne $versionNode) { $Version = $versionNode.InnerText.Trim() }
+}
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    throw "Could not determine release version from $project; pass -Version explicitly."
+}
 
 Write-Host "==> Running tests" -ForegroundColor Cyan
 dotnet test (Join-Path $root "PrintSync.slnx") --nologo
@@ -39,7 +48,8 @@ if (-not $SkipInstaller) {
     if (-not $iscc) {
         $iscc = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
         ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
     if ($iscc) {
