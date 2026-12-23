@@ -1,7 +1,7 @@
 <Window x:Class="PrintSync.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PrintSync settings" Width="460" SizeToContent="Height"
+        Title="PrintSync settings" Width="480" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         FontFamily="Segoe UI" Foreground="{StaticResource Text}">
@@ -27,6 +27,35 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="b" Property="Background" Value="#1A1F2B"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="b" Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ToggleSwitch" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="track" Width="42" Height="24" CornerRadius="12" Background="#232A37" VerticalAlignment="Center">
+                                <Ellipse x:Name="knob" Width="18" Height="18" Fill="#8A93A3" HorizontalAlignment="Left" Margin="3,0,0,0"/>
+                            </Border>
+                            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="track" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="knob" Property="Fill" Value="#15130C"/>
+                                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="knob" Property="Margin" Value="0,0,3,0"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -50,14 +79,29 @@
             </StackPanel>
             <TextBlock Text="A countdown appears before each capture, giving you time to arrange the screen." Foreground="#5A6375" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"/>
 
-            <TextBlock Text="FILENAME TEMPLATE" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,22,0,8"/>
+            <TextBlock Text="FILENAME TEMPLATE" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,20,0,8"/>
             <TextBox x:Name="TemplateBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
                      BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,8" FontSize="13"
                      SelectionBrush="#55E8D8A6"/>
             <TextBlock Foreground="#5A6375" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"
                        Text="Tokens: {yyyy-MM-dd_HH-mm-ss}, {yyyy-MM-dd}, {HH-mm-ss}, {yyyy}. Invalid characters are replaced with underscore."/>
 
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,26,0,0">
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+
+            <TextBlock Text="PRINT SCREEN KEY" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,10"/>
+            <CheckBox x:Name="PrintScreenToggle" Style="{StaticResource ToggleSwitch}"
+                      Content="Use Print Screen for PrintSync"
+                      Checked="PrintScreenToggle_Changed" Unchecked="PrintScreenToggle_Changed"/>
+            <StackPanel x:Name="PrintScreenOptions" Orientation="Horizontal" Margin="0,12,0,0">
+                <RadioButton x:Name="PrintScreenRegion" Style="{StaticResource ChipRadio}" Content="Region" GroupName="PrintScreenAction"/>
+                <RadioButton x:Name="PrintScreenFullscreen" Style="{StaticResource ChipRadio}" Content="Full screen" GroupName="PrintScreenAction"/>
+                <RadioButton x:Name="PrintScreenWindow" Style="{StaticResource ChipRadio}" Content="Window" GroupName="PrintScreenAction"/>
+            </StackPanel>
+            <TextBlock x:Name="PrintScreenStatusText" Foreground="#5A6375" FontSize="11.5" Margin="0,10,0,0" TextWrapping="Wrap"/>
+            <TextBlock Foreground="#5A6375" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"
+                       Text="PrintSync turns off Windows' &quot;Use the Print screen key to open Snipping Tool&quot; setting and captures Print Screen itself. Turning this option off restores your previous Windows setting."/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
                 <Button Style="{StaticResource GhostAction}" Content="Cancel" Click="Cancel_Click" Padding="16,9" FontSize="13"/>
                 <Button Style="{StaticResource PrimaryAction}" Content="Save" Click="Save_Click" Margin="10,0,0,0" Padding="20,9" FontSize="13"/>
             </StackPanel>

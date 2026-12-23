@@ -16,6 +16,7 @@ Early development (M1 capture core). Current features:
 - Recent-captures library: every capture is auto-saved to `%LocalAppData%\PrintSync\Library` and indexed in SQLite (newest 100 kept, oldest removed first)
 - System tray icon: closing the window hides to tray; right-click for capture modes, delay, settings, show and explicit Exit
 - Global hotkeys: `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker)
+- Optional Print Screen takeover (Settings → Print Screen key, off by default): pauses Windows' "Print screen opens Snipping Tool" shortcut and maps Print Screen to Region (default), Full screen or Window capture. Turning the option off restores the previous Windows setting.
 
 See the roadmap below for what comes next.
 

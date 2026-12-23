@@ -6,12 +6,34 @@ namespace PrintSync.Services;
 /// <summary>User settings persisted as JSON in %LocalAppData%\PrintSync\settings.json.</summary>
 public sealed class AppSettings
 {
+    public const string PrintScreenRegion = "region";
+    public const string PrintScreenFullscreen = "fullscreen";
+    public const string PrintScreenWindow = "window";
+
     public int DelaySeconds { get; set; }
     public string FilenameTemplate { get; set; } = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
     public int MaxHistory { get; set; } = 100;
     public bool HideToTray { get; set; } = true;
 
+    /// <summary>True when PrintSync should own the Print Screen key.</summary>
+    public bool UsePrintScreenKey { get; set; }
+
+    /// <summary>Capture mode triggered by Print Screen: region (default), fullscreen or window.</summary>
+    public string PrintScreenAction { get; set; } = PrintScreenRegion;
+
+    /// <summary>Original Windows setting saved when the Print Screen takeover was enabled.</summary>
+    public bool PrintScreenBackupPending { get; set; }
+    public bool PrintScreenOriginalExists { get; set; }
+    public int PrintScreenOriginalValue { get; set; }
+
     public static readonly int[] DelayChoices = [0, 2, 5, 10];
+
+    public static string NormalizePrintScreenAction(string? action) => action switch
+    {
+        PrintScreenFullscreen => PrintScreenFullscreen,
+        PrintScreenWindow => PrintScreenWindow,
+        _ => PrintScreenRegion
+    };
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
@@ -32,6 +54,7 @@ public sealed class AppSettings
                     if (!DelayChoices.Contains(loaded.DelaySeconds)) loaded.DelaySeconds = 0;
                     if (string.IsNullOrWhiteSpace(loaded.FilenameTemplate)) loaded.FilenameTemplate = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
                     if (loaded.MaxHistory < 1) loaded.MaxHistory = 100;
+                    loaded.PrintScreenAction = NormalizePrintScreenAction(loaded.PrintScreenAction);
                     return loaded;
                 }
             }

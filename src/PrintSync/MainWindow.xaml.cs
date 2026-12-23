@@ -26,9 +26,11 @@ public partial class MainWindow : Window
     private const uint VkS = 0x53;
     private const uint VkF = 0x46;
     private const uint VkW = 0x57;
+    private const uint VkSnapshot = 0x2C;
     private const int HotkeyRegionId = 1;
     private const int HotkeyFullscreenId = 2;
     private const int HotkeyWindowId = 3;
+    private const int HotkeyPrintScreenId = 4;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -40,11 +42,13 @@ public partial class MainWindow : Window
     private IntPtr _hwnd;
     private readonly AppSettings _settings;
     private readonly HistoryStore _history;
+    private readonly PrintScreenService _printScreen = new();
     private readonly ObservableCollection<RecentItem> _recent = [];
     private readonly TrayIconService _tray;
 
     private byte[]? _lastPng;
     private long? _currentRecordId;
+    private bool _printScreenHotkeyRegistered;
     private bool _busy;
     private bool _exiting;
     private bool _hiddenHintShown;
@@ -81,6 +85,7 @@ public partial class MainWindow : Window
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
         RegisterHotkeys();
+        ApplyPrintScreenOnStartup();
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -123,8 +128,89 @@ public partial class MainWindow : Window
         UnregisterHotKey(_hwnd, HotkeyRegionId);
         UnregisterHotKey(_hwnd, HotkeyFullscreenId);
         UnregisterHotKey(_hwnd, HotkeyWindowId);
+        if (_printScreenHotkeyRegistered)
+        {
+            UnregisterHotKey(_hwnd, HotkeyPrintScreenId);
+            _printScreenHotkeyRegistered = false;
+        }
         _source?.RemoveHook(WndProc);
         _hwnd = IntPtr.Zero;
+    }
+
+    // ----- Print Screen takeover -----
+
+    private void ApplyPrintScreenOnStartup()
+    {
+        if (_settings.UsePrintScreenKey)
+        {
+            ApplyPrintScreenSetting(userInitiated: false);
+        }
+        else if (_settings.PrintScreenBackupPending)
+        {
+            // Recover from an interrupted disable: put the original Windows setting back.
+            if (_printScreen.Disable(_settings)) SaveSettings();
+        }
+    }
+
+    /// <summary>
+    /// Applies the current <see cref="AppSettings.UsePrintScreenKey"/> value. Enabling pauses
+    /// Windows' Snipping Tool shortcut and registers Print Screen as a global hotkey; disabling
+    /// unregisters the hotkey and restores the original Windows setting saved earlier.
+    /// </summary>
+    private bool ApplyPrintScreenSetting(bool userInitiated)
+    {
+        if (!_settings.UsePrintScreenKey)
+        {
+            if (_printScreenHotkeyRegistered && _hwnd != IntPtr.Zero)
+            {
+                UnregisterHotKey(_hwnd, HotkeyPrintScreenId);
+                _printScreenHotkeyRegistered = false;
+            }
+
+            if (_settings.PrintScreenBackupPending && !_printScreen.Disable(_settings))
+            {
+                SaveSettings();
+                ReportPrintScreenProblem(userInitiated,
+                    "Could not restore the Windows Print Screen setting. PrintSync will retry on the next start.");
+                return false;
+            }
+
+            SaveSettings();
+            return true;
+        }
+
+        if (!_printScreen.Enable(_settings))
+        {
+            _settings.UsePrintScreenKey = false;
+            if (_settings.PrintScreenBackupPending) _printScreen.Disable(_settings);
+            SaveSettings();
+            ReportPrintScreenProblem(userInitiated, "Could not change the Windows Print Screen setting.");
+            return false;
+        }
+
+        if (!_printScreenHotkeyRegistered && _hwnd != IntPtr.Zero)
+            _printScreenHotkeyRegistered = RegisterHotKey(_hwnd, HotkeyPrintScreenId, ModNoRepeat, VkSnapshot);
+
+        if (!_printScreenHotkeyRegistered)
+        {
+            // Another app owns the key: undo the registry change and roll the toggle back.
+            _settings.UsePrintScreenKey = false;
+            _printScreen.Disable(_settings);
+            SaveSettings();
+            ReportPrintScreenProblem(userInitiated,
+                "The Print Screen key is already in use by another app. Close that app or change its Print Screen shortcut, then try again.");
+            return false;
+        }
+
+        SaveSettings();
+        return true;
+    }
+
+    private void ReportPrintScreenProblem(bool userInitiated, string message)
+    {
+        StatusText.Text = message;
+        if (userInitiated)
+            MessageBox.Show(this, message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -136,9 +222,17 @@ public partial class MainWindow : Window
             if (id == HotkeyRegionId) _ = StartRegionCaptureAsync();
             else if (id == HotkeyFullscreenId) _ = StartFullscreenCaptureAsync();
             else if (id == HotkeyWindowId) _ = StartWindowPickAsync();
+            else if (id == HotkeyPrintScreenId) _ = RunPrintScreenActionAsync();
         }
         return IntPtr.Zero;
     }
+
+    private Task RunPrintScreenActionAsync() => _settings.PrintScreenAction switch
+    {
+        AppSettings.PrintScreenFullscreen => StartFullscreenCaptureAsync(),
+        AppSettings.PrintScreenWindow => StartWindowPickAsync(),
+        _ => StartRegionCaptureAsync()
+    };
 
     // ----- Window / tray commands -----
 
@@ -193,7 +287,9 @@ public partial class MainWindow : Window
 
     private void OpenSettings()
     {
-        var dialog = new SettingsWindow(_settings.DelaySeconds, _settings.FilenameTemplate);
+        bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
+        var dialog = new SettingsWindow(_settings.DelaySeconds, _settings.FilenameTemplate,
+            _settings.UsePrintScreenKey, _settings.PrintScreenAction);
         if (IsVisible)
         {
             dialog.Owner = this;
@@ -203,11 +299,25 @@ public partial class MainWindow : Window
             dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
         if (dialog.ShowDialog() != true) return;
+
         _settings.DelaySeconds = dialog.DelaySeconds;
         _settings.FilenameTemplate = dialog.FilenameTemplate;
-        SaveSettings();
+        _settings.PrintScreenAction = dialog.PrintScreenAction;
+        _settings.UsePrintScreenKey = dialog.UsePrintScreenKey;
+
+        bool printScreenChanged = printScreenBefore || _settings.UsePrintScreenKey;
+        if (printScreenChanged)
+        {
+            if (ApplyPrintScreenSetting(userInitiated: true))
+                StatusText.Text = "Settings saved";
+        }
+        else
+        {
+            SaveSettings();
+            StatusText.Text = "Settings saved";
+        }
+
         UpdateDelayUi();
-        StatusText.Text = "Settings saved";
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
