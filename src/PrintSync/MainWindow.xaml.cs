@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -10,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
+using PrintSync.Services.Ocr;
 using PrintSync.Views;
 using Bitmap = System.Drawing.Bitmap;
 using Drawing = System.Drawing;
@@ -43,12 +45,15 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly HistoryStore _history;
     private readonly PrintScreenService _printScreen = new();
+    private readonly OcrService _ocr = OcrService.CreateDefault();
+    private readonly List<RecentItem> _allRecent = [];
     private readonly ObservableCollection<RecentItem> _recent = [];
     private readonly TrayIconService _tray;
 
     private byte[]? _lastPng;
     private long? _currentRecordId;
     private bool _printScreenHotkeyRegistered;
+    private bool _ocrBusy;
     private bool _busy;
     private bool _exiting;
     private bool _hiddenHintShown;
@@ -109,6 +114,7 @@ public partial class MainWindow : Window
     {
         UnregisterHotkeys();
         _tray.Dispose();
+        _ocr.Dispose();
         base.OnClosed(e);
     }
 
@@ -538,12 +544,15 @@ public partial class MainWindow : Window
     private void AddToRecent(CaptureRecord record)
     {
         _currentRecordId = record.Id;
-        _recent.Insert(0, new RecentItem(record));
-        while (_recent.Count > _settings.MaxHistory) _recent.RemoveAt(_recent.Count - 1);
-        RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
+        _allRecent.Insert(0, new RecentItem(record));
+        while (_allRecent.Count > _settings.MaxHistory) _allRecent.RemoveAt(_allRecent.Count - 1);
+
+        // A fresh capture should always be visible: drop any active search filter.
+        if (SearchBox.Text.Length > 0) SearchBox.Text = string.Empty;
+        else ApplyRecentFilter();
 
         _suppressSelection = true;
-        RecentList.SelectedIndex = 0;
+        RecentList.SelectedIndex = _recent.Count > 0 ? 0 : -1;
         _suppressSelection = false;
     }
 
@@ -557,6 +566,19 @@ public partial class MainWindow : Window
         CopyButton.IsEnabled = true;
         SaveButton.IsEnabled = true;
         EditButton.IsEnabled = true;
+        CopyTextButton.IsEnabled = true;
+    }
+
+    private void ClearPreview()
+    {
+        _lastPng = null;
+        PreviewImage.Source = null;
+        EmptyState.Visibility = Visibility.Visible;
+        CaptureInfo.Text = "Ready · captures are saved to your local library";
+        CopyButton.IsEnabled = false;
+        SaveButton.IsEnabled = false;
+        EditButton.IsEnabled = false;
+        CopyTextButton.IsEnabled = false;
     }
 
     private void Edit_Click(object sender, RoutedEventArgs e)
@@ -610,6 +632,75 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void CopyText_Click(object sender, RoutedEventArgs e) => await ExtractTextAsync();
+
+    private async Task ExtractTextAsync()
+    {
+        if (_lastPng is null || _ocrBusy) return;
+        _ocrBusy = true;
+        byte[] png = _lastPng;
+        long? recordId = _currentRecordId;
+        CopyTextButton.IsEnabled = false;
+        StatusText.Text = "Reading text (OCR)…";
+        try
+        {
+            OcrResult result = await _ocr.RecognizeAsync(png);
+            string text = result.Text.Trim();
+            if (text.Length == 0)
+            {
+                StatusText.Text = $"No text found in this capture · {result.ProviderName}";
+                return;
+            }
+
+            string historyWarning = "";
+            if (recordId is long id)
+            {
+                try
+                {
+                    _history.SetOcrText(id, text);
+                    RecentItem? item = _allRecent.FirstOrDefault(r => r.Id == id);
+                    if (item is not null) item.OcrText = text;
+                    if (SearchBox.Text.Length > 0) ApplyRecentFilter();
+                }
+                catch (Exception ex)
+                {
+                    historyWarning = $" · library not updated: {ex.Message}";
+                }
+            }
+
+            bool copied = await TryCopyTextAsync(text);
+            StatusText.Text = copied
+                ? $"Text copied to clipboard · {text.Length} chars · {result.ProviderName}{historyWarning}"
+                : $"OCR finished ({result.ProviderName}) but the clipboard is busy; try again.{historyWarning}";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"OCR failed: {ex.Message}";
+        }
+        finally
+        {
+            _ocrBusy = false;
+            CopyTextButton.IsEnabled = _lastPng is not null;
+        }
+    }
+
+    private static async Task<bool> TryCopyTextAsync(string text)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Clipboard.SetText(text);
+                return true;
+            }
+            catch
+            {
+                await Task.Delay(60);
+            }
+        }
+        return false;
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_lastPng is null) return;
@@ -637,15 +728,52 @@ public partial class MainWindow : Window
     {
         try
         {
-            _recent.Clear();
+            _allRecent.Clear();
             foreach (CaptureRecord record in _history.GetRecent(_settings.MaxHistory))
-                _recent.Add(new RecentItem(record));
-            RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
+                _allRecent.Add(new RecentItem(record));
+            ApplyRecentFilter();
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Could not load library: {ex.Message}";
         }
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApplyRecentFilter();
+    }
+
+    /// <summary>Rebuilds the visible recent list from the OCR-text search box.</summary>
+    private void ApplyRecentFilter()
+    {
+        string query = SearchBox.Text.Trim();
+        string normalizedQuery = FoldAccents(query);
+        IEnumerable<RecentItem> matches = query.Length == 0
+            ? _allRecent
+            : _allRecent.Where(r => FoldAccents(r.OcrText).Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase));
+
+        _suppressSelection = true;
+        _recent.Clear();
+        foreach (RecentItem item in matches) _recent.Add(item);
+        _suppressSelection = false;
+
+        RecentCountText.Text = query.Length == 0
+            ? $"{_allRecent.Count} / {_settings.MaxHistory}"
+            : $"{_recent.Count} of {_allRecent.Count}";
+    }
+
+    /// <summary>Drops combining marks so "ola" matches "Olá" and vice versa.</summary>
+    private static string FoldAccents(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var sb = new System.Text.StringBuilder(value.Length);
+        foreach (char c in value.Normalize(System.Text.NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) sb.Append(c);
+        }
+        return sb.ToString().Normalize(System.Text.NormalizationForm.FormC);
     }
 
     private void RecentList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -697,7 +825,7 @@ public partial class MainWindow : Window
     {
         if (sender is FrameworkElement { Tag: long id })
         {
-            var item = _recent.FirstOrDefault(r => r.Id == id);
+            var item = _allRecent.FirstOrDefault(r => r.Id == id);
             if (item is not null) DeleteRecent(item);
         }
     }
@@ -714,10 +842,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        _suppressSelection = true;
-        _recent.Remove(item);
-        RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
-        _suppressSelection = false;
+        if (ReferenceEquals(RecentList.SelectedItem, item))
+        {
+            // Rebuild the filtered list and move the selection off the deleted row.
+            RecentList.SelectedIndex = -1;
+            _allRecent.Remove(item);
+            ApplyRecentFilter();
+        }
+        else
+        {
+            _allRecent.Remove(item);
+            ApplyRecentFilter();
+        }
 
         if (_currentRecordId == item.Id)
         {
@@ -729,13 +865,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                _lastPng = null;
-                PreviewImage.Source = null;
-                EmptyState.Visibility = Visibility.Visible;
-                CaptureInfo.Text = "Ready · captures are saved to your local library";
-                CopyButton.IsEnabled = false;
-                SaveButton.IsEnabled = false;
-                EditButton.IsEnabled = false;
+                ClearPreview();
             }
         }
         StatusText.Text = "Capture deleted from library";
@@ -768,6 +898,7 @@ public partial class MainWindow : Window
             Height = record.Height;
             Mode = record.Mode;
             Title = record.Title;
+            OcrText = record.OcrText;
             Timestamp = record.Timestamp;
             When = record.Timestamp.ToLocalTime().ToString("HH:mm:ss · dd MMM");
             Detail = string.IsNullOrWhiteSpace(record.Title)
@@ -781,6 +912,7 @@ public partial class MainWindow : Window
         public int Height { get; }
         public string Mode { get; }
         public string Title { get; }
+        public string OcrText { get; set; }
         public DateTimeOffset Timestamp { get; }
         public string When { get; }
         public string Detail { get; }

@@ -92,10 +92,20 @@
                 </StackPanel>
 
                 <!-- Recent captures -->
-                <DockPanel Grid.Row="2" Margin="0,18,0,8">
-                    <TextBlock Text="RECENT" Foreground="{StaticResource Muted}" FontSize="10.5" FontFamily="Segoe UI Semibold"/>
-                    <TextBlock x:Name="RecentCountText" DockPanel.Dock="Right" Text="0 / 100" Foreground="#5A6375" FontSize="10.5" HorizontalAlignment="Right"/>
-                </DockPanel>
+                <StackPanel Grid.Row="2" Margin="0,18,0,6">
+                    <DockPanel>
+                        <TextBlock Text="RECENT" Foreground="{StaticResource Muted}" FontSize="10.5" FontFamily="Segoe UI Semibold"/>
+                        <TextBlock x:Name="RecentCountText" DockPanel.Dock="Right" Text="0 / 100" Foreground="#5A6375" FontSize="10.5" HorizontalAlignment="Right"/>
+                    </DockPanel>
+                    <Grid Margin="0,8,0,2">
+                        <TextBox x:Name="SearchBox" Background="#0E1118" Foreground="{StaticResource Text}"
+                                 CaretBrush="{StaticResource Accent}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                 Padding="8,6" FontSize="11.5" SelectionBrush="#55E8D8A6"
+                                 TextChanged="SearchBox_TextChanged"/>
+                        <TextBlock x:Name="SearchPlaceholder" Text="Search OCR text…" Foreground="#5A6375" FontSize="11.5"
+                                   Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    </Grid>
+                </StackPanel>
 
                 <ListBox x:Name="RecentList" Grid.Row="3" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -210,6 +220,9 @@
 
                         <DockPanel Grid.Row="1" Margin="2,12,2,0">
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                <Button x:Name="CopyTextButton" Style="{StaticResource GhostAction}" Content="Copy text" Click="CopyText_Click"
+                                        IsEnabled="False" Padding="14,9" FontSize="13" Margin="0,0,8,0"
+                                        ToolTip="Extract text with local OCR and copy it to the clipboard"/>
                                 <Button x:Name="EditButton" Style="{StaticResource GhostAction}" Content="Edit" Click="Edit_Click" IsEnabled="False" Padding="14,9" FontSize="13" Margin="0,0,8,0"/>
                                 <Button x:Name="SaveButton" Style="{StaticResource GhostAction}" Content="Save PNG" Click="Save_Click" Padding="14,9" FontSize="13"/>
                                 <Button x:Name="CopyButton" Style="{StaticResource PrimaryAction}" Content="Copy image" Click="Copy_Click" Margin="8,0,0,0" Padding="16,9" FontSize="13"/>

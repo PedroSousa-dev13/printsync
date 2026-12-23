@@ -12,6 +12,7 @@ public sealed class CaptureRecord
     public int Height { get; init; }
     public string Mode { get; init; } = "";
     public string Title { get; init; } = "";
+    public string OcrText { get; init; } = "";
 }
 
 /// <summary>
@@ -58,10 +59,33 @@ public sealed class HistoryStore
                 width INTEGER NOT NULL,
                 height INTEGER NOT NULL,
                 mode TEXT NOT NULL,
-                title TEXT NOT NULL
+                title TEXT NOT NULL,
+                ocr_text TEXT NOT NULL DEFAULT ''
             );
             """;
         cmd.ExecuteNonQuery();
+
+        // Databases created before OCR support need the ocr_text column added.
+        bool hasOcrColumn = false;
+        using (var info = conn.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(captures);";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "ocr_text", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasOcrColumn = true;
+                    break;
+                }
+            }
+        }
+        if (!hasOcrColumn)
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE captures ADD COLUMN ocr_text TEXT NOT NULL DEFAULT '';";
+            alter.ExecuteNonQuery();
+        }
     }
 
     public CaptureRecord Add(byte[] pngBytes, int width, int height, string mode, string title)
@@ -97,7 +121,8 @@ public sealed class HistoryStore
             Width = width,
             Height = height,
             Mode = mode,
-            Title = title ?? ""
+            Title = title ?? "",
+            OcrText = ""
         };
         Trim();
         return record;
@@ -109,7 +134,7 @@ public sealed class HistoryStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, timestamp, file_path, width, height, mode, title
+            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text
             FROM captures ORDER BY id DESC LIMIT $limit;
             """;
         cmd.Parameters.AddWithValue("$limit", limit);
@@ -124,10 +149,22 @@ public sealed class HistoryStore
                 Width = reader.GetInt32(3),
                 Height = reader.GetInt32(4),
                 Mode = reader.GetString(5),
-                Title = reader.GetString(6)
+                Title = reader.GetString(6),
+                OcrText = reader.GetString(7)
             });
         }
         return list;
+    }
+
+    /// <summary>Stores (or replaces) the OCR text extracted for a capture, used by history search.</summary>
+    public void SetOcrText(long id, string text)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE captures SET ocr_text = $text WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$text", text ?? "");
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
     }
 
     public void Delete(long id)
