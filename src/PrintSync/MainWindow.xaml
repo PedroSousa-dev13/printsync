@@ -220,11 +220,14 @@
 
                         <DockPanel Grid.Row="1" Margin="2,12,2,0">
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                <Button x:Name="UploadButton" Style="{StaticResource GhostAction}" Content="Upload" Click="Upload_Click"
+                                        IsEnabled="False" Padding="14,9" FontSize="13" Margin="0,0,8,0"
+                                        ToolTip="Upload the capture using the destination configured in Settings"/>
                                 <Button x:Name="CopyTextButton" Style="{StaticResource GhostAction}" Content="Copy text" Click="CopyText_Click"
                                         IsEnabled="False" Padding="14,9" FontSize="13" Margin="0,0,8,0"
                                         ToolTip="Extract text with local OCR and copy it to the clipboard"/>
                                 <Button x:Name="EditButton" Style="{StaticResource GhostAction}" Content="Edit" Click="Edit_Click" IsEnabled="False" Padding="14,9" FontSize="13" Margin="0,0,8,0"/>
-                                <Button x:Name="SaveButton" Style="{StaticResource GhostAction}" Content="Save PNG" Click="Save_Click" Padding="14,9" FontSize="13"/>
+                                <Button x:Name="SaveButton" Style="{StaticResource GhostAction}" Content="Save" Click="Save_Click" Padding="14,9" FontSize="13"/>
                                 <Button x:Name="CopyButton" Style="{StaticResource PrimaryAction}" Content="Copy image" Click="Copy_Click" Margin="8,0,0,0" Padding="16,9" FontSize="13"/>
                             </StackPanel>
                             <TextBlock x:Name="CaptureInfo" Text="Ready · captures are saved to your local library" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>

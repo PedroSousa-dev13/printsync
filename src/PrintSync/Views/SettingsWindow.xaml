@@ -1,7 +1,7 @@
 <Window x:Class="PrintSync.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PrintSync settings" Width="480" SizeToContent="Height"
+        Title="PrintSync settings" Width="520" SizeToContent="Height" MaxHeight="900"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         FontFamily="Segoe UI" Foreground="{StaticResource Text}">
@@ -64,6 +64,7 @@
     </Window.Resources>
 
     <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" Padding="26,22">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="740">
         <StackPanel>
             <DockPanel>
                 <TextBlock Text="Settings" FontFamily="Segoe UI Semibold" FontSize="18"/>
@@ -88,6 +89,94 @@
 
             <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
 
+            <TextBlock Text="EXPORT FORMAT" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="FormatPng" Style="{StaticResource ChipRadio}" Content="PNG" GroupName="ExportFormat"/>
+                <RadioButton x:Name="FormatJpeg" Style="{StaticResource ChipRadio}" Content="JPEG" GroupName="ExportFormat"/>
+                <RadioButton x:Name="FormatWebp" Style="{StaticResource ChipRadio}" Content="WebP" GroupName="ExportFormat"/>
+            </StackPanel>
+            <TextBlock Text="Used as the default format when saving and uploading. PNG is lossless and keeps transparency." Foreground="#5A6375" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"/>
+
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+
+            <TextBlock Text="UPLOAD" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="UploadHttp" Style="{StaticResource ChipRadio}" Content="HTTP" GroupName="UploadType" Checked="UploadType_Checked"/>
+                <RadioButton x:Name="UploadWebhook" Style="{StaticResource ChipRadio}" Content="Webhook" GroupName="UploadType" Checked="UploadType_Checked"/>
+                <RadioButton x:Name="UploadS3" Style="{StaticResource ChipRadio}" Content="S3" GroupName="UploadType" Checked="UploadType_Checked"/>
+            </StackPanel>
+
+            <StackPanel x:Name="HttpPanel" Margin="0,12,0,0">
+                <TextBlock Text="Endpoint URL (multipart/form-data POST)" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                <TextBox x:Name="HttpUrlBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                <TextBlock Text="File field name" Foreground="#8A93A3" FontSize="11" Margin="0,10,0,5"/>
+                <TextBox x:Name="HttpFieldBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                <TextBlock Text="Bearer token (optional · encrypted with Windows DPAPI)" Foreground="#8A93A3" FontSize="11" Margin="0,10,0,5"/>
+                <PasswordBox x:Name="HttpTokenBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                             BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5"/>
+            </StackPanel>
+
+            <StackPanel x:Name="WebhookPanel" Margin="0,12,0,0">
+                <TextBlock Text="Webhook URL (JSON POST with base64 image)" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                <TextBox x:Name="WebhookUrlBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                <TextBlock Text="Bearer token (optional · encrypted with Windows DPAPI)" Foreground="#8A93A3" FontSize="11" Margin="0,10,0,5"/>
+                <PasswordBox x:Name="WebhookTokenBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                             BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5"/>
+            </StackPanel>
+
+            <StackPanel x:Name="S3Panel" Margin="0,12,0,0">
+                <TextBlock Text="Endpoint URL (S3-compatible, path-style)" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                <TextBox x:Name="S3EndpointBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Region" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                        <TextBox x:Name="S3RegionBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                                 BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Bucket" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                        <TextBox x:Name="S3BucketBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                                 BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock Text="Access key ID" Foreground="#8A93A3" FontSize="11" Margin="0,10,0,5"/>
+                <TextBox x:Name="S3AccessBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                <TextBlock Text="Secret access key (encrypted with Windows DPAPI)" Foreground="#8A93A3" FontSize="11" Margin="0,10,0,5"/>
+                <PasswordBox x:Name="S3SecretBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                             BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5"/>
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Key prefix (optional)" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                        <TextBox x:Name="S3PrefixBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                                 BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Public base URL (optional)" Foreground="#8A93A3" FontSize="11" Margin="0,0,0,5"/>
+                        <TextBox x:Name="S3PublicUrlBox" Background="#0E1118" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}"
+                                 BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="10,7" FontSize="12.5" SelectionBrush="#55E8D8A6"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+            <TextBlock Foreground="#5A6375" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"
+                       Text="The Upload button sends the current capture to the selected destination, then copies the returned URL to the clipboard if the service provides one (&quot;url&quot; field or Location header)."/>
+
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+
             <TextBlock Text="PRINT SCREEN KEY" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,10"/>
             <CheckBox x:Name="PrintScreenToggle" Style="{StaticResource ToggleSwitch}"
                       Content="Use Print Screen for PrintSync"
@@ -106,5 +195,6 @@
                 <Button Style="{StaticResource PrimaryAction}" Content="Save" Click="Save_Click" Margin="10,0,0,0" Padding="20,9" FontSize="13"/>
             </StackPanel>
         </StackPanel>
+        </ScrollViewer>
     </Border>
 </Window>

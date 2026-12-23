@@ -58,10 +58,22 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
             if (modelsDir is null)
                 throw new FileNotFoundException("RapidOCR models are missing from the models/v5 folder.");
 
+            // Pass absolute paths: the parameterless InitModels() resolves "models/v5" against
+            // the process working directory, which is not guaranteed to be the app folder.
+            string det = Path.Combine(modelsDir, "ch_PP-OCRv5_mobile_det.onnx");
+            string cls = Path.Combine(modelsDir, "ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx");
+            string rec = Path.Combine(modelsDir, "latin_PP-OCRv5_rec_mobile_infer.onnx");
+            string dict = Path.Combine(modelsDir, "ppocrv5_latin_dict.txt");
+            foreach (string file in new[] { det, cls, rec, dict })
+            {
+                if (!File.Exists(file))
+                    throw new FileNotFoundException("RapidOCR model file is missing.", file);
+            }
+
             var engine = new RapidOcr();
             try
             {
-                engine.InitModels();
+                engine.InitModels(det, cls, rec, dict);
             }
             catch
             {

@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
+using PrintSync.Services.Export;
 using PrintSync.Services.Ocr;
 using PrintSync.Views;
 using Bitmap = System.Drawing.Bitmap;
@@ -46,6 +47,7 @@ public partial class MainWindow : Window
     private readonly HistoryStore _history;
     private readonly PrintScreenService _printScreen = new();
     private readonly OcrService _ocr = OcrService.CreateDefault();
+    private readonly UploadService _upload = new();
     private readonly List<RecentItem> _allRecent = [];
     private readonly ObservableCollection<RecentItem> _recent = [];
     private readonly TrayIconService _tray;
@@ -54,6 +56,7 @@ public partial class MainWindow : Window
     private long? _currentRecordId;
     private bool _printScreenHotkeyRegistered;
     private bool _ocrBusy;
+    private bool _uploadBusy;
     private bool _busy;
     private bool _exiting;
     private bool _hiddenHintShown;
@@ -115,6 +118,7 @@ public partial class MainWindow : Window
         UnregisterHotkeys();
         _tray.Dispose();
         _ocr.Dispose();
+        _upload.Dispose();
         base.OnClosed(e);
     }
 
@@ -294,8 +298,7 @@ public partial class MainWindow : Window
     private void OpenSettings()
     {
         bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
-        var dialog = new SettingsWindow(_settings.DelaySeconds, _settings.FilenameTemplate,
-            _settings.UsePrintScreenKey, _settings.PrintScreenAction);
+        var dialog = new SettingsWindow(_settings);
         if (IsVisible)
         {
             dialog.Owner = this;
@@ -306,10 +309,7 @@ public partial class MainWindow : Window
         }
         if (dialog.ShowDialog() != true) return;
 
-        _settings.DelaySeconds = dialog.DelaySeconds;
-        _settings.FilenameTemplate = dialog.FilenameTemplate;
-        _settings.PrintScreenAction = dialog.PrintScreenAction;
-        _settings.UsePrintScreenKey = dialog.UsePrintScreenKey;
+        dialog.ApplyTo(_settings);
 
         bool printScreenChanged = printScreenBefore || _settings.UsePrintScreenKey;
         if (printScreenChanged)
@@ -324,6 +324,7 @@ public partial class MainWindow : Window
         }
 
         UpdateDelayUi();
+        UpdateUploadButton();
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -567,6 +568,12 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled = true;
         EditButton.IsEnabled = true;
         CopyTextButton.IsEnabled = true;
+        UpdateUploadButton();
+    }
+
+    private void UpdateUploadButton()
+    {
+        UploadButton.IsEnabled = _lastPng is not null && !_uploadBusy && UploadService.IsConfigured(_settings);
     }
 
     private void ClearPreview()
@@ -579,6 +586,7 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled = false;
         EditButton.IsEnabled = false;
         CopyTextButton.IsEnabled = false;
+        UpdateUploadButton();
     }
 
     private void Edit_Click(object sender, RoutedEventArgs e)
@@ -704,21 +712,86 @@ public partial class MainWindow : Window
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_lastPng is null) return;
+        ExportFormat defaultFormat = ImageEncoder.Parse(_settings.ExportFormat);
         var dialog = new SaveFileDialog
         {
             Title = "Save capture",
-            Filter = "PNG image (*.png)|*.png",
-            FileName = _settings.BuildFileName(DateTime.Now) + ".png"
+            Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg)|*.jpg|WebP image (*.webp)|*.webp",
+            FilterIndex = defaultFormat switch
+            {
+                ExportFormat.Jpeg => 2,
+                ExportFormat.Webp => 3,
+                _ => 1
+            },
+            DefaultExt = ImageEncoder.Extension(defaultFormat),
+            AddExtension = true,
+            FileName = _settings.BuildFileName(DateTime.Now)
         };
         if (dialog.ShowDialog(this) != true) return;
+        ExportFormat format = dialog.FilterIndex switch
+        {
+            2 => ExportFormat.Jpeg,
+            3 => ExportFormat.Webp,
+            _ => ExportFormat.Png
+        };
         try
         {
-            File.WriteAllBytes(dialog.FileName, _lastPng);
-            StatusText.Text = $"Saved to {dialog.FileName}";
+            byte[] encoded = ImageEncoder.Encode(_lastPng, format);
+            string path = Path.ChangeExtension(dialog.FileName, ImageEncoder.Extension(format));
+            File.WriteAllBytes(path, encoded);
+            StatusText.Text = $"Saved {ImageEncoder.DisplayName(format)} to {path}";
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Save failed: {ex.Message}";
+        }
+    }
+
+    private async void Upload_Click(object sender, RoutedEventArgs e) => await UploadCurrentAsync();
+
+    private async Task UploadCurrentAsync()
+    {
+        if (_lastPng is null || _uploadBusy) return;
+        _uploadBusy = true;
+        UpdateUploadButton();
+        StatusText.Text = "Uploading…";
+        try
+        {
+            byte[] png = _lastPng;
+            int width, height;
+            using (var ms = new MemoryStream(png, writable: false))
+            using (var bmp = new Bitmap(ms))
+            {
+                width = bmp.Width;
+                height = bmp.Height;
+            }
+
+            ExportFormat format = ImageEncoder.Parse(_settings.ExportFormat);
+            byte[] data = ImageEncoder.Encode(png, format);
+            string fileName = _settings.BuildFileName(DateTime.Now) + "." + ImageEncoder.Extension(format);
+            var request = new UploadRequest(data, fileName, ImageEncoder.MimeType(format), format.ToString().ToLowerInvariant(), width, height);
+            UploadResult result = await _upload.UploadAsync(_settings, request);
+
+            if (!string.IsNullOrWhiteSpace(result.Url))
+            {
+                bool copied = await TryCopyTextAsync(result.Url);
+                StatusText.Text = copied
+                    ? $"Uploaded via {result.ProviderName} · link copied to clipboard · {result.Url}"
+                    : $"Uploaded via {result.ProviderName} · {result.Url}";
+            }
+            else
+            {
+                StatusText.Text = $"Uploaded via {result.ProviderName} · the service did not return a link";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Upload failed: {ex.Message}";
+        }
+        finally
+        {
+            _uploadBusy = false;
+            UpdateUploadButton();
         }
     }
 

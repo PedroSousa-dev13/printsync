@@ -10,8 +10,37 @@ public sealed class AppSettings
     public const string PrintScreenFullscreen = "fullscreen";
     public const string PrintScreenWindow = "window";
 
+    public const string ExportPng = "png";
+    public const string ExportJpeg = "jpg";
+    public const string ExportWebp = "webp";
+
+    public const string UploadHttp = "http";
+    public const string UploadWebhook = "webhook";
+    public const string UploadS3 = "s3";
+
     public int DelaySeconds { get; set; }
     public string FilenameTemplate { get; set; } = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
+
+    /// <summary>Default export/upload image format: png, jpg or webp.</summary>
+    public string ExportFormat { get; set; } = ExportPng;
+
+    /// <summary>Selected upload destination: http, webhook or s3.</summary>
+    public string UploadType { get; set; } = UploadHttp;
+
+    public string HttpUploadUrl { get; set; } = "";
+    public string HttpFieldName { get; set; } = "file";
+    public string HttpTokenProtected { get; set; } = "";
+
+    public string WebhookUrl { get; set; } = "";
+    public string WebhookTokenProtected { get; set; } = "";
+
+    public string S3Endpoint { get; set; } = "https://s3.amazonaws.com";
+    public string S3Region { get; set; } = "us-east-1";
+    public string S3Bucket { get; set; } = "";
+    public string S3AccessKey { get; set; } = "";
+    public string S3SecretKeyProtected { get; set; } = "";
+    public string S3KeyPrefix { get; set; } = "";
+    public string S3PublicBaseUrl { get; set; } = "";
     public int MaxHistory { get; set; } = 100;
     public bool HideToTray { get; set; } = true;
 
@@ -35,6 +64,20 @@ public sealed class AppSettings
         _ => PrintScreenRegion
     };
 
+    public static string NormalizeExportFormat(string? format) => format?.ToLowerInvariant() switch
+    {
+        ExportJpeg or "jpeg" => ExportJpeg,
+        ExportWebp => ExportWebp,
+        _ => ExportPng
+    };
+
+    public static string NormalizeUploadType(string? type) => type?.ToLowerInvariant() switch
+    {
+        UploadWebhook => UploadWebhook,
+        UploadS3 => UploadS3,
+        _ => UploadHttp
+    };
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static string DataDirectory { get; } = Path.Combine(
@@ -55,6 +98,20 @@ public sealed class AppSettings
                     if (string.IsNullOrWhiteSpace(loaded.FilenameTemplate)) loaded.FilenameTemplate = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
                     if (loaded.MaxHistory < 1) loaded.MaxHistory = 100;
                     loaded.PrintScreenAction = NormalizePrintScreenAction(loaded.PrintScreenAction);
+                    loaded.ExportFormat = NormalizeExportFormat(loaded.ExportFormat);
+                    loaded.UploadType = NormalizeUploadType(loaded.UploadType);
+                    if (string.IsNullOrWhiteSpace(loaded.HttpFieldName)) loaded.HttpFieldName = "file";
+                    if (string.IsNullOrWhiteSpace(loaded.S3Endpoint)) loaded.S3Endpoint = "https://s3.amazonaws.com";
+                    if (string.IsNullOrWhiteSpace(loaded.S3Region)) loaded.S3Region = "us-east-1";
+                    loaded.HttpUploadUrl ??= "";
+                    loaded.WebhookUrl ??= "";
+                    loaded.HttpTokenProtected ??= "";
+                    loaded.WebhookTokenProtected ??= "";
+                    loaded.S3Bucket ??= "";
+                    loaded.S3AccessKey ??= "";
+                    loaded.S3SecretKeyProtected ??= "";
+                    loaded.S3KeyPrefix ??= "";
+                    loaded.S3PublicBaseUrl ??= "";
                     return loaded;
                 }
             }
