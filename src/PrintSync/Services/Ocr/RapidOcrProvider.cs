@@ -12,6 +12,16 @@ namespace PrintSync.Services.Ocr;
 /// </summary>
 public sealed class RapidOcrProvider : IOcrProvider, IDisposable
 {
+    // Tuned against a 1920x1080, 17-line screenshot benchmark: the default "all cores" inter-op
+    // setting and single-threaded recognizer left most cores idle or oversubscribed. Four ONNX
+    // threads plus parallel line recognition roughly halves warm latency while keeping the
+    // angle classifier enabled for rotated text.
+    private static readonly int MaxParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4);
+    private static readonly RapidOcrOptions Options = RapidOcrOptions.Default with
+    {
+        RecMaxDegreeOfParallelism = MaxParallelism
+    };
+
     private readonly object _gate = new();
     private RapidOcr? _engine;
 
@@ -26,7 +36,7 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
             using SKBitmap bitmap = SKBitmap.Decode(pngBytes)
                 ?? throw new InvalidOperationException("Could not decode the image for OCR.");
             cancellationToken.ThrowIfCancellationRequested();
-            RapidResult result = engine.Detect(bitmap, RapidOcrOptions.Default);
+            RapidResult result = engine.Detect(bitmap, Options);
             cancellationToken.ThrowIfCancellationRequested();
 
             var lines = new List<string>();
@@ -73,7 +83,7 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
             var engine = new RapidOcr();
             try
             {
-                engine.InitModels(det, cls, rec, dict);
+                engine.InitModels(det, cls, rec, dict, MaxParallelism);
             }
             catch
             {
