@@ -17,6 +17,7 @@ using PrintSync.Services.Capture;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Export;
+using PrintSync.Services.Editor;
 using PrintSync.Services.Ipc;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Ocr;
@@ -1283,13 +1284,13 @@ public partial class MainWindow : Window
 
     private Task<byte[]?> OpenEditorForPipelineAsync(ExportContext ctx)
     {
-        var editor = new EditorWindow(ctx.PngBytes);
-        if (IsVisible) editor.Owner = this;
-        else editor.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        bool? ok = editor.ShowDialog();
-        if (ok != true || editor.EditedPng is not byte[] edited) return Task.FromResult<byte[]?>(null);
+        CaptureRecord? record = ctx.SourceRecordId is { } srcId ? _history.GetById(srcId) : null;
+        string mode = string.IsNullOrWhiteSpace(record?.Mode) ? Loc.Get("Mode_Edited") : record!.Mode;
+        EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
+            ? new EditorSessionController(new HistoryEditorCaptureStore(_history), record, mode, ctx.Title ?? "")
+            : null;
 
-        return Task.FromResult<byte[]?>(PersistEditedAndPresent(edited, ctx.Title));
+        return RunEditorModalAsync(ctx.PngBytes, ctx.Title ?? "", session);
     }
 
     private async Task OpenBytesInEditorWindowAsync(byte[] png, string title)
@@ -1313,33 +1314,87 @@ public partial class MainWindow : Window
         }
     }
 
-    private byte[] PersistEditedAndPresent(byte[] edited, string title)
+    /// <summary>
+    /// Runs EditorWindow modally bound to an optional <see cref="EditorSessionController"/>. Non-closing Save
+    /// and Apply both update an existing Library record in place (never appending duplicate rows).
+    /// </summary>
+    private Task<byte[]?> RunEditorModalAsync(byte[] png, string title, EditorSessionController? session)
     {
-        int width, height;
-        using (var ms = new MemoryStream(edited, writable: false))
-        using (var bmp = new Bitmap(ms))
-        {
-            width = bmp.Width;
-            height = bmp.Height;
-        }
+        byte[]? lastSavedBytes = null;
+        CaptureRecord? lastSavedRecord = null;
 
-        string editedMode = Loc.Get("Mode_Edited");
-        string info = $"{width} × {height} px · PNG · {editedMode}";
+        var editor = new EditorWindow(png, _settings, session, BuildDestinationDeps(), title, "PrintSync");
+        editor.SavedToLibrary += record =>
+        {
+            try { lastSavedBytes = File.ReadAllBytes(record.FilePath); } catch { lastSavedBytes = null; }
+            lastSavedRecord = record;
+            RefreshRecentAfterLibrarySave(record);
+            _currentRecordId = record.Id;
+        };
+        if (IsVisible) editor.Owner = this;
+        else editor.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        bool? ok = editor.ShowDialog();
+        if (ok != true || editor.EditedPng is not byte[] edited) return Task.FromResult<byte[]?>(null);
+
         string status = Loc.Get("Status_EditedSaved");
-        if (_settings.SaveToLibrary)
+        if (session is not null && (session.CurrentRecord is not null || _settings.SaveToLibrary))
         {
             try
             {
-                CaptureRecord record = _history.Add(edited, width, height, editedMode, title ?? "");
-                AddToRecent(record);
+                if (lastSavedBytes is null || !lastSavedBytes.AsSpan().SequenceEqual(edited))
+                {
+                    int w, h;
+                    using (var ms = new MemoryStream(edited, writable: false))
+                    using (var bmp = new Bitmap(ms)) { w = bmp.Width; h = bmp.Height; }
+                    EditorSaveResult saved = session.Save(edited, w, h);
+                    lastSavedRecord = saved.Record;
+                }
+                if (lastSavedRecord is not null)
+                {
+                    _currentRecordId = lastSavedRecord.Id;
+                    RefreshRecentAfterLibrarySave(lastSavedRecord);
+                }
             }
             catch (Exception ex)
             {
+                AppLog.Warn("Failed to persist edited image to Library: " + ex.Message);
                 status = Loc.Format("Status_EditedLibraryFailed", ex.Message);
             }
         }
-        PresentPng(edited, info, status);
-        return edited;
+
+        PresentPng(edited, BuildInfoLine(edited), status);
+        return Task.FromResult<byte[]?>(edited);
+    }
+
+    private static string BuildInfoLine(byte[] png)
+    {
+        int width, height;
+        using (var ms = new MemoryStream(png, writable: false))
+        using (var bmp = new Bitmap(ms)) { width = bmp.Width; height = bmp.Height; }
+        return $"{width} × {height} px · PNG · {Loc.Get("Mode_Edited")}";
+    }
+
+    private void RefreshRecentAfterLibrarySave(CaptureRecord record)
+    {
+        long? selectedId = (RecentList.SelectedItem as RecentItem)?.Id;
+        try
+        {
+            _allRecent.Clear();
+            foreach (CaptureRecord r in _history.GetRecent(_settings.MaxHistory))
+                _allRecent.Add(new RecentItem(r));
+            ApplyRecentFilter();
+
+            long keepId = selectedId ?? record.Id;
+            RecentItem? toSelect = _recent.FirstOrDefault(r => r.Id == keepId);
+            _suppressSelection = true;
+            RecentList.SelectedItem = toSelect;
+            _suppressSelection = false;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to refresh recent list after Library save: " + ex.Message);
+        }
     }
 
     private void AddToRecent(CaptureRecord record)
@@ -1394,11 +1449,15 @@ public partial class MainWindow : Window
     private void OpenEditor()
     {
         if (_lastPng is null) return;
-        var editor = new EditorWindow(_lastPng);
-        if (IsVisible) editor.Owner = this;
-        bool? ok = editor.ShowDialog();
-        if (ok != true || editor.EditedPng is not byte[] edited) return;
-        try { PersistEditedAndPresent(edited, ""); }
+        try
+        {
+            CaptureRecord? record = _currentRecordId is { } id ? _history.GetById(id) : null;
+            string mode = string.IsNullOrWhiteSpace(record?.Mode) ? Loc.Get("Mode_Edited") : record!.Mode;
+            EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
+                ? new EditorSessionController(new HistoryEditorCaptureStore(_history), record, mode, record?.Title ?? "")
+                : null;
+            _ = RunEditorModalAsync(_lastPng, record?.Title ?? "", session);
+        }
         catch (Exception ex) { StatusText.Text = Loc.Format("Error_ReadEdited", ex.Message); }
     }
 
@@ -1895,6 +1954,41 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RecentList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject source) return;
+        if (ItemsControl.ContainerFromElement(RecentList, source) is not ListBoxItem container) return;
+        if (container.DataContext is RecentItem item)
+        {
+            e.Handled = true;
+            OpenLibraryItemInEditor(item);
+        }
+    }
+
+    private void OpenLibraryItemInEditor(RecentItem item)
+    {
+        try
+        {
+            CaptureRecord? record = _history.GetById(item.Id);
+            string path = record?.FilePath ?? item.FilePath;
+            if (!File.Exists(path))
+            {
+                StatusText.Text = Loc.Format("Status_CaptureOpenError", path);
+                return;
+            }
+            byte[] png = File.ReadAllBytes(path);
+            _currentRecordId = item.Id;
+            string mode = record?.Mode ?? item.Mode;
+            string title = record?.Title ?? item.Title;
+            var session = new EditorSessionController(new HistoryEditorCaptureStore(_history), record, mode, title);
+            _ = RunEditorModalAsync(png, title, session);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
+        }
+    }
+
     private void RecentList_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is DependencyObject source)
@@ -1907,6 +2001,11 @@ public partial class MainWindow : Window
 
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
         DarkMenuRenderer.Apply(menu);
+        var editItem = new Forms.ToolStripMenuItem(Loc.Get("Action_Edit"));
+        editItem.Click += (_, _) => OpenLibraryItemInEditor(item);
+        menu.Items.Add(editItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
         var copy = new Forms.ToolStripMenuItem(Loc.Get("Action_CopyImage")) { Enabled = _lastPng is not null };
         copy.Click += async (_, _) =>
         {

@@ -111,6 +111,7 @@
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          ItemContainerStyle="{StaticResource RecentItemStyle}"
                          SelectionChanged="RecentList_SelectionChanged"
+                         MouseDoubleClick="RecentList_MouseDoubleClick"
                          MouseRightButtonDown="RecentList_MouseRightButtonDown">
                     <ListBox.ItemTemplate>
                         <DataTemplate>

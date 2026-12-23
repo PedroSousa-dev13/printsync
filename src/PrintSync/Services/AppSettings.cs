@@ -118,6 +118,8 @@ public sealed class AppSettings
 
     /// <summary>Fixed size presets as "WxH" strings (up to 9, selectable with keys 1-9).</summary>
     public List<string> FixedSizes { get; set; } = Capture.FixedSizePreset.Defaults.ToList();
+    public List<string> RecentColors { get; set; } = [];
+    public Dictionary<string, Editor.EditorToolStyle> EditorStyles { get; set; } = new();
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string EffectiveOutputDirectory =>
@@ -349,6 +351,8 @@ public sealed class AppSettings
                     loaded.TrayDoubleClickAction = NormalizeTrayAction(loaded.TrayDoubleClickAction, "none");
                     loaded.WindowMenuMaxTitleLength = Math.Clamp(loaded.WindowMenuMaxTitleLength, 20, 200);
                     loaded.FixedSizes = Capture.FixedSizePreset.NormalizeStrings(loaded.FixedSizes);
+                    loaded.RecentColors = Editor.EditorStyleStore.NormalizeRecentColors(loaded.RecentColors);
+                    loaded.EditorStyles = Editor.EditorStyleStore.NormalizeEditorStyles(loaded.EditorStyles);
                     return loaded;
                 }
             }

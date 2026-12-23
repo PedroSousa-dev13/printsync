@@ -253,19 +253,81 @@ public sealed class HistoryStore
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            list.Add(new CaptureRecord
-            {
-                Id = reader.GetInt64(0),
-                Timestamp = DateTimeOffset.Parse(reader.GetString(1)),
-                FilePath = reader.GetString(2),
-                Width = reader.GetInt32(3),
-                Height = reader.GetInt32(4),
-                Mode = reader.GetString(5),
-                Title = reader.GetString(6),
-                OcrText = reader.GetString(7)
-            });
+            list.Add(ReadCapture(reader));
         }
         return list;
+    }
+
+    public CaptureRecord? GetById(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text
+            FROM captures WHERE id = $id LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$id", id);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read() ? ReadCapture(reader) : null;
+    }
+
+    private static CaptureRecord ReadCapture(Microsoft.Data.Sqlite.SqliteDataReader reader) => new()
+    {
+        Id = reader.GetInt64(0),
+        Timestamp = DateTimeOffset.Parse(reader.GetString(1)),
+        FilePath = reader.GetString(2),
+        Width = reader.GetInt32(3),
+        Height = reader.GetInt32(4),
+        Mode = reader.GetString(5),
+        Title = reader.GetString(6),
+        OcrText = reader.GetString(7)
+    };
+
+    /// <summary>
+    /// Replaces the PNG file of an existing capture atomically (via a sibling temp file + File.Move)
+    /// and updates its dimensions without creating a new row. Preserves ocr_text unless
+    /// <paramref name="clearOcrText"/> is true (pass true when a background OCR indexer will re-index it).
+    /// Returns false when <paramref name="id"/> does not exist.
+    /// </summary>
+    public bool UpdatePng(long id, byte[] png, int width, int height, bool clearOcrText = false)
+    {
+        if (png is null || png.Length == 0 || width <= 0 || height <= 0) return false;
+
+        string? path;
+        using (var conn = Open())
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT file_path FROM captures WHERE id = $id;";
+            cmd.Parameters.AddWithValue("$id", id);
+            path = cmd.ExecuteScalar() as string;
+        }
+        if (string.IsNullOrWhiteSpace(path)) return false;
+
+        string directory = Path.GetDirectoryName(path) ?? LibraryDirectory;
+        Directory.CreateDirectory(directory);
+        string tmpPath = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllBytes(tmpPath, png);
+            File.Move(tmpPath, path, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteFile(tmpPath);
+            throw;
+        }
+
+        using (var conn2 = Open())
+        using (var update = conn2.CreateCommand())
+        {
+            update.CommandText = clearOcrText
+                ? "UPDATE captures SET width = $w, height = $h, ocr_text = '' WHERE id = $id;"
+                : "UPDATE captures SET width = $w, height = $h WHERE id = $id;";
+            update.Parameters.AddWithValue("$w", width);
+            update.Parameters.AddWithValue("$h", height);
+            update.Parameters.AddWithValue("$id", id);
+            return update.ExecuteNonQuery() > 0;
+        }
     }
 
     /// <summary>Stores (or replaces) the OCR text extracted for a capture, used by history search.</summary>
@@ -293,7 +355,7 @@ public sealed class HistoryStore
             cmd.CommandText = "UPDATE uploads SET capture_id = NULL WHERE capture_id = $id;";
             cmd.ExecuteNonQuery();
         }
-        TryDeleteFile(path);
+        DeleteFilesForRecord(path);
     }
 
     /// <summary>Applies the current <see cref="MaxItems"/> retention limit immediately.</summary>
@@ -324,7 +386,17 @@ public sealed class HistoryStore
             unlinkUploads.CommandText = "UPDATE uploads SET capture_id = NULL WHERE capture_id = $id;";
             unlinkUploads.Parameters.AddWithValue("$id", id);
             unlinkUploads.ExecuteNonQuery();
-            TryDeleteFile(path);
+            DeleteFilesForRecord(path);
+        }
+    }
+
+    /// <summary>Deletes a capture's PNG and its optional .psync editable sidecar (never leaves orphan files).</summary>
+    internal static void DeleteFilesForRecord(string? filePath)
+    {
+        TryDeleteFile(filePath);
+        if (!string.IsNullOrWhiteSpace(filePath))
+        {
+            try { TryDeleteFile(Path.ChangeExtension(filePath, ".psync")); } catch { }
         }
     }
 

@@ -1,0 +1,21 @@
+<UserControl x:Class="PrintSync.Controls.NumericStepper"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="88" Height="28">
+    <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Background="#14171F">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="24"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="MinusButton" Grid.Column="0" Content="−" Padding="0" BorderThickness="0" Background="Transparent"
+                    Foreground="{StaticResource Text}" Click="Minus_Click" Cursor="Hand"/>
+            <TextBox x:Name="ValueBox" Grid.Column="1" BorderThickness="0" Background="Transparent"
+                     Foreground="{StaticResource Text}" TextAlignment="Center" VerticalContentAlignment="Center"
+                     Padding="0" FontSize="12" KeyDown="ValueBox_KeyDown" LostFocus="ValueBox_LostFocus"/>
+            <Button x:Name="PlusButton" Grid.Column="2" Content="+" Padding="0" BorderThickness="0" Background="Transparent"
+                    Foreground="{StaticResource Text}" Click="Plus_Click" Cursor="Hand"/>
+        </Grid>
+    </Border>
+</UserControl>
