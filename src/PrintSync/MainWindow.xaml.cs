@@ -368,7 +368,7 @@ public partial class MainWindow : Window
         UpdateDelayUi();
         UpdateUploadButton();
 
-        if (confirmed && dialog.ShowOnboardingRequested)
+        if (dialog.ShowOnboardingRequested)
             ShowOnboarding();
     }
 

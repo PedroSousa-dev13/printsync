@@ -181,8 +181,10 @@ public partial class SettingsWindow : Window
 
     private void Onboarding_Click(object sender, RoutedEventArgs e)
     {
+        // Close without saving: a previewed language change or the unpopulated Recipes
+        // property must not be written back over the user's settings.
         ShowOnboardingRequested = true;
-        DialogResult = true;
+        Close();
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)

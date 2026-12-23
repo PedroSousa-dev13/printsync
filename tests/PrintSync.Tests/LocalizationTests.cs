@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.RegularExpressions;
 using PrintSync.Services.Localization;
 
@@ -70,5 +71,38 @@ public sealed class LocalizationTests
     public void UnknownKeyFallsBackToKeyName()
     {
         Assert.Equal("__missing_key__", Localizer.Instance.Get("__missing_key__"));
+    }
+
+    [Fact]
+    public void AllXamlLocKeysExistInBothLanguages()
+    {
+        // Walk from the test assembly (tests/PrintSync.Tests/bin/.../net10.0-windows...) up to the repo root.
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        string? viewsDir = null;
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "PrintSync", "Views");
+            if (Directory.Exists(candidate)) { viewsDir = candidate; break; }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(viewsDir);
+        string root = Path.GetDirectoryName(viewsDir)!;
+
+        var keyPattern = new Regex(@"\{local:Loc\s+([A-Za-z0-9_]+)\}", RegexOptions.Compiled);
+        var en = Localizer.KeysForTests(Localizer.English).ToHashSet();
+        var pt = Localizer.KeysForTests(Localizer.Portuguese).ToHashSet();
+        int found = 0;
+        foreach (string file in Directory.EnumerateFiles(viewsDir, "*.xaml")
+                     .Concat(new[] { Path.Combine(root, "MainWindow.xaml") }))
+        {
+            foreach (Match match in keyPattern.Matches(File.ReadAllText(file)))
+            {
+                found++;
+                string key = match.Groups[1].Value;
+                Assert.Contains(key, en);
+                Assert.Contains(key, pt);
+            }
+        }
+        Assert.True(found > 50, $"Expected to find many Loc keys in XAML, found {found}.");
     }
 }
