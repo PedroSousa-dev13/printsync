@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using PrintSync.Services;
+using PrintSync.Services.Capture;
 using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
 
@@ -21,6 +22,10 @@ public partial class SettingsWindow : Window
     public string UiLanguage { get; private set; } = Localizer.SystemPreference;
     public int MaxHistory { get; private set; } = 100;
     public bool ShowOnboardingRequested { get; private set; }
+    public int GifDurationSeconds { get; private set; } = 5;
+    public List<CaptureRecipe> Recipes { get; private set; } = [];
+
+    private readonly List<CaptureRecipe> _recipes = [];
 
     private readonly string _httpTokenProtected;
     private readonly string _webhookTokenProtected;
@@ -52,6 +57,12 @@ public partial class SettingsWindow : Window
         }).IsChecked = true;
 
         MaxHistoryBox.Text = settings.MaxHistory.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        (settings.GifDurationSeconds switch { 3 => Gif3, 8 => Gif8, _ => Gif5 }).IsChecked = true;
+        RModeRegion.IsChecked = true;
+        PostPreview.IsChecked = true;
+        _recipes.AddRange(CaptureRecipe.NormalizeList(settings.Recipes));
+        RefreshRecipesList();
 
         var target = settings.DelaySeconds switch
         {
@@ -204,6 +215,8 @@ public partial class SettingsWindow : Window
         if (rawHistory.StartsWith("ComboBoxItem", StringComparison.Ordinal)) rawHistory = MaxHistory.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (int.TryParse(rawHistory, out int parsed) && parsed is >= 10 and <= 1000) history = parsed;
         MaxHistory = history;
+        GifDurationSeconds = Gif3.IsChecked == true ? 3 : Gif8.IsChecked == true ? 8 : 5;
+        Recipes = CaptureRecipe.NormalizeList(_recipes);
 
         DialogResult = true;
     }
@@ -219,6 +232,8 @@ public partial class SettingsWindow : Window
         settings.UploadType = UploadType;
         settings.Language = UiLanguage;
         settings.MaxHistory = MaxHistory;
+        settings.GifDurationSeconds = GifDurationSeconds;
+        settings.Recipes = Recipes.Select(r => r.Clone()).ToList();
 
         settings.HttpUploadUrl = HttpUrlBox.Text.Trim();
         settings.HttpFieldName = string.IsNullOrWhiteSpace(HttpFieldBox.Text) ? "file" : HttpFieldBox.Text.Trim();
@@ -240,6 +255,50 @@ public partial class SettingsWindow : Window
             : SecretProtector.Protect(S3SecretBox.Password);
         settings.S3KeyPrefix = S3PrefixBox.Text.Trim();
         settings.S3PublicBaseUrl = S3PublicUrlBox.Text.Trim();
+    }
+
+    private void RefreshRecipesList()
+    {
+        if (RecipesList is null) return;
+        var loc = Localizer.Instance;
+        RecipesList.Items.Clear();
+        foreach (var r in _recipes)
+        {
+            string mode = r.Mode == CaptureRecipe.ModeFullscreen ? loc.Get("Action_Fullscreen")
+                : r.Mode == CaptureRecipe.ModeWindow ? loc.Get("Action_Window") : loc.Get("Action_Region");
+            string post = r.PostAction == CaptureRecipe.PostCopy ? loc.Get("Post_Copy")
+                : r.PostAction == CaptureRecipe.PostEdit ? loc.Get("Post_Edit") : loc.Get("Post_Preview");
+            RecipesList.Items.Add(r.Describe(mode, post));
+        }
+    }
+
+    private void AddRecipe_Click(object sender, RoutedEventArgs e)
+    {
+        var candidate = CaptureRecipe.Sanitize(new CaptureRecipe
+        {
+            Name = string.IsNullOrWhiteSpace(RecipeNameBox.Text) ? $"Recipe {_recipes.Count + 1}" : RecipeNameBox.Text,
+            Mode = RModeFull.IsChecked == true ? CaptureRecipe.ModeFullscreen
+                : RModeWindow.IsChecked == true ? CaptureRecipe.ModeWindow : CaptureRecipe.ModeRegion,
+            DelaySeconds = Delay2.IsChecked == true ? 2 : Delay5.IsChecked == true ? 5 : Delay10.IsChecked == true ? 10 : 0,
+            PostAction = PostCopy.IsChecked == true ? CaptureRecipe.PostCopy
+                : PostEdit.IsChecked == true ? CaptureRecipe.PostEdit : CaptureRecipe.PostPreview
+        });
+        if (candidate is null) return;
+        _recipes.RemoveAll(r => r.Name.Equals(candidate.Name, StringComparison.OrdinalIgnoreCase));
+        if (_recipes.Count >= 20) _recipes.RemoveAt(0);
+        _recipes.Add(candidate);
+        RecipeNameBox.Text = "";
+        RefreshRecipesList();
+    }
+
+    private void RemoveRecipe_Click(object sender, RoutedEventArgs e)
+    {
+        int index = RecipesList.SelectedIndex;
+        if (index >= 0 && index < _recipes.Count)
+        {
+            _recipes.RemoveAt(index);
+            RefreshRecipesList();
+        }
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;

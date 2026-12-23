@@ -168,30 +168,36 @@
                     <TextBlock Text="{local:Loc Hero_Subtitle}" Foreground="{StaticResource Muted}" FontSize="13.5" Margin="0,6,0,0"/>
                 </StackPanel>
 
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,22,0,20">
-                    <Button x:Name="RegionButton" Style="{StaticResource PrimaryAction}" Click="RegionCapture_Click">
+                <WrapPanel Grid.Row="1" Margin="0,22,0,16">
+                    <Button x:Name="RegionButton" Style="{StaticResource PrimaryAction}" Click="RegionCapture_Click" Margin="0,4,0,4">
                         <StackPanel>
                             <TextBlock Text="{local:Loc Action_Region}" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
                             <TextBlock Text="Ctrl + Shift + S" FontSize="11" Opacity="0.65" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="FullscreenButton" Style="{StaticResource GhostAction}" Margin="12,0,0,0" Click="FullscreenCapture_Click">
+                    <Button x:Name="FullscreenButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="FullscreenCapture_Click">
                         <StackPanel>
                             <TextBlock Text="{local:Loc Action_Fullscreen}" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
                             <TextBlock Text="Ctrl + Shift + F" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="WindowButton" Style="{StaticResource GhostAction}" Margin="12,0,0,0" Click="WindowCapture_Click">
+                    <Button x:Name="WindowButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="WindowCapture_Click">
                         <StackPanel>
                             <TextBlock Text="{local:Loc Action_Window}" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
                             <TextBlock Text="Ctrl + Shift + W" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="DelayButton" Style="{StaticResource GhostAction}" Margin="12,0,0,0" Click="Delay_Click"
+                    <Button x:Name="DelayButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="Delay_Click"
                             Padding="14,11" FontSize="13" ToolTip="{local:Loc Tooltip_Delay}">
                         <TextBlock x:Name="DelayButtonText" Text="Delay: Off"/>
                     </Button>
-                </StackPanel>
+                    <Button x:Name="ScrollingButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="ScrollingCapture_Click"
+                            Padding="14,11" FontSize="13" Content="{local:Loc Action_Scrolling}" ToolTip="{local:Loc Tooltip_Scrolling}"/>
+                    <Button x:Name="GifButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="RecordGif_Click"
+                            Padding="14,11" FontSize="13" Content="{local:Loc Action_RecordGif}" ToolTip="{local:Loc Tooltip_RecordGif}"/>
+                    <Button x:Name="RecipesButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="Recipes_Click"
+                            Padding="14,11" FontSize="13" Content="{local:Loc Action_Recipes}"/>
+                </WrapPanel>
 
                 <Border Grid.Row="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="14">
                     <Grid>

@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-Active development — milestones M1 through M5 complete. Current features:
+All planned milestones M1 through M6 are implemented. Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -22,6 +22,25 @@ Active development — milestones M1 through M5 complete. Current features:
 - Export & sharing: Save as PNG, JPEG or WebP (default format in Settings, filename templates); Upload to a generic HTTP multipart endpoint, a JSON webhook (base64 data URI) or an S3-compatible bucket (AWS Signature V4, path-style). Bearer tokens and S3 secret keys are encrypted at rest with Windows DPAPI (current user); the Upload button copies the returned link to the clipboard.
 
 - Branding & UX (M5): custom multi-resolution app icon (executable, windows, tray and sidebar), refined dark theme (text inputs, tooltips, and dark context menus for both in-app menus and the system tray), first-run welcome/onboarding guide (reopenable from Settings), live UI language switching between **English** and **Português (pt-PT)** (plus automatic Windows language detection) and configurable library history size with a shortcut to open the local library folder.
+
+- Advanced (M6):
+  - **Scrolling capture** (Scrolling button): pick a window, scrolls it via window messages and stitches frames by overlap detection into one tall PNG (pure bitmap `LockBits` algorithm).
+  - **Animated GIF clips** (Record GIF button): select a screen region, record at 10 fps for a configurable duration (3 / 5 / 8 s in Settings) and encode a looping GIF89a with a built-in C# LZW encoder — no external tools.
+  - **Capture recipes:** saved mode + delay + post-action combinations (keep preview, copy image, or open in editor), managed in Settings and run from the **Recipes** menu.
+  - **CLI & MCP integration:** headless commands `PrintSync.exe --capture screen|window [--out file.png] [--delay N] [--copy]` and `PrintSync.exe --ocr <image> [--copy]`, plus an MCP stdio server (`PrintSync.exe --mcp`, newline-delimited JSON-RPC) exposing `capture_screen` and `ocr_image` tools.
+
+Example MCP configuration entry:
+
+```json
+{
+  "mcpServers": {
+    "printsync": {
+      "command": "C:\\path\\to\\PrintSync.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
 
 See the roadmap below for what comes next.
 
@@ -45,7 +64,7 @@ dotnet run --project src/PrintSync/PrintSync.csproj
 - **M3 — OCR:** done — pluggable `IOcrProvider`, local RapidOCR/ONNX engine (PP-OCRv5 Latin, bundled models) with Windows OCR fallback, "Copy text", OCR search in history
 - **M4 — Export & sharing:** done — PNG/JPG/WebP export, filename templates, generic HTTP / webhook / S3 (SigV4) uploaders, DPAPI-protected tokens
 - **M5 — Branding & UX:** done — polished dark theme and dark context menus, custom icon, first-run onboarding guide, live i18n (English / pt-PT / automatic), language & library settings
-- **M6 — Advanced:** scrolling capture, GIF/video clips, recipes, CLI/MCP integration
+- **M6 — Advanced:** done — scrolling window capture with overlap stitching, native animated GIF region recording (GIF89a/LZW), capture recipes, CLI (`--capture` / `--ocr`) and MCP stdio server (`--mcp`)
 
 ## Third-party libraries
 

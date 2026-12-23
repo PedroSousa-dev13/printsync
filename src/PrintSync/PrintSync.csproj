@@ -8,6 +8,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\PrintSync.ico</ApplicationIcon>
+    <StartupObject>PrintSync.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>

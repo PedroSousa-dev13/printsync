@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
+using PrintSync.Services.Capture;
 using PrintSync.Services.Export;
 using PrintSync.Services.Ocr;
 using PrintSync.Services.Localization;
@@ -631,7 +632,9 @@ public partial class MainWindow : Window
         UpdateUploadButton();
     }
 
-    private void Edit_Click(object sender, RoutedEventArgs e)
+    private void Edit_Click(object sender, RoutedEventArgs e) => OpenEditor();
+
+    private void OpenEditor()
     {
         if (_lastPng is null) return;
         var editor = new EditorWindow(_lastPng) { Owner = this };
@@ -665,6 +668,165 @@ public partial class MainWindow : Window
             status = Loc.Format("Status_EditedLibraryFailed", ex.Message);
         }
         PresentPng(edited, info, status);
+    }
+
+    // ----- M6: scrolling capture, animated GIF and recipes -----
+
+    private async void ScrollingCapture_Click(object sender, RoutedEventArgs e) => await StartScrollingCaptureAsync();
+
+    private async Task StartScrollingCaptureAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            if (IsVisible) Hide();
+            await RunDelayAsync();
+            await Task.Delay(150);
+
+            var overlay = new WindowPickOverlay(WindowCapture.GetWindows());
+            if (overlay.ShowDialog() != true || overlay.SelectedWindow is not WindowInfo selected)
+            {
+                ShowMain();
+                return;
+            }
+
+            StatusText.Text = Loc.Get("Status_ScrollingStart");
+            var service = new ScrollingCaptureService();
+            using Bitmap stitched = await service.CaptureAsync(selected, maxSteps: 14);
+            SetCapture(stitched, Loc.Get("Mode_Scrolling"), selected.Title);
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async void RecordGif_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        _busy = true;
+        List<Bitmap>? frames = null;
+        try
+        {
+            Hide();
+            await RunDelayAsync();
+            using (Bitmap screen = ScreenCapture.CaptureVirtualScreen())
+            {
+                var overlay = new CaptureOverlay(ScreenCapture.ToBitmapSource(screen));
+                if (overlay.ShowDialog() != true || overlay.SelectedPixelRect is not Int32Rect rect)
+                {
+                    ShowMain();
+                    return;
+                }
+
+                int sx = WindowCapture.VirtualScreenX + rect.X;
+                int sy = WindowCapture.VirtualScreenY + rect.Y;
+                int duration = GifRecorder.DurationChoices.Contains(_settings.GifDurationSeconds) ? _settings.GifDurationSeconds : 5;
+                var progress = new Progress<int>(p => StatusText.Text = Loc.Format("Status_GifRecording", p + "%"));
+                frames = await GifRecorder.RecordAsync(sx, sy, rect.Width, rect.Height, duration, percentProgress: progress);
+            }
+
+            StatusText.Text = Loc.Get("Status_GifEncoding");
+            byte[] gif = await Task.Run(() => GifEncoder.Encode(frames, GifRecorder.DelayCentisecondsForFps()));
+            ShowMain();
+
+            var dialog = new SaveFileDialog
+            {
+                Title = Loc.Get("Action_RecordGif"),
+                Filter = "GIF image (*.gif)|*.gif",
+                DefaultExt = ".gif",
+                AddExtension = true,
+                FileName = _settings.BuildFileName(DateTime.Now) + ".gif"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            string path = Path.ChangeExtension(dialog.FileName, ".gif");
+            await File.WriteAllBytesAsync(path, gif);
+            byte[] previewPng = ScreenCapture.ToPng(frames[0]);
+            PresentPng(previewPng, $"{frames[0].Width} × {frames[0].Height} px · GIF", Loc.Format("Status_GifSaved", path));
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
+        finally
+        {
+            if (frames is not null)
+                foreach (Bitmap f in frames) f.Dispose();
+            _busy = false;
+        }
+    }
+
+    private void Recipes_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        DarkMenuRenderer.Apply(menu);
+
+        if (_settings.Recipes.Count == 0)
+        {
+            menu.Items.Add(new Forms.ToolStripMenuItem(Loc.Get("Menu_NoRecipes")) { Enabled = false });
+        }
+        else
+        {
+            foreach (CaptureRecipe recipe in _settings.Recipes)
+            {
+                CaptureRecipe captured = recipe;
+                var item = new Forms.ToolStripMenuItem(captured.Name) { ToolTipText = captured.Mode };
+                item.Click += (_, _) => _ = RunRecipeAsync(captured);
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Forms.ToolStripSeparator());
+        }
+
+        var manage = new Forms.ToolStripMenuItem(Loc.Get("Menu_ManageRecipes"));
+        manage.Click += (_, _) => OpenSettings();
+        menu.Items.Add(manage);
+
+        Point origin = RecipesButton.TranslatePoint(new Point(0, RecipesButton.ActualHeight), this);
+        Point screen = PointToScreen(origin);
+        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    }
+
+    private async Task RunRecipeAsync(CaptureRecipe recipe)
+    {
+        if (_busy) return;
+        int previousDelay = _settings.DelaySeconds;
+        _settings.DelaySeconds = recipe.DelaySeconds;
+        StatusText.Text = Loc.Format("Status_RecipeRunning", recipe.Name);
+        try
+        {
+            switch (recipe.Mode)
+            {
+                case CaptureRecipe.ModeFullscreen:
+                    await StartFullscreenCaptureAsync();
+                    break;
+                case CaptureRecipe.ModeWindow:
+                    await StartWindowPickAsync();
+                    break;
+                default:
+                    await StartRegionCaptureAsync();
+                    break;
+            }
+        }
+        finally
+        {
+            _settings.DelaySeconds = previousDelay;
+            UpdateDelayUi();
+        }
+
+        if (_lastPng is null) return;
+        if (recipe.PostAction == CaptureRecipe.PostCopy)
+            CopyCurrent();
+        else if (recipe.PostAction == CaptureRecipe.PostEdit)
+            OpenEditor();
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();

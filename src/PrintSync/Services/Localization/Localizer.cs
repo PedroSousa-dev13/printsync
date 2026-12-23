@@ -213,7 +213,29 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Onb_LocalBody"] = "Every capture is saved to a local library (newest 100) and text recognition runs 100% offline on your device. Close the window to keep PrintSync in the system tray.",
         ["Onb_PrintScreenOptIn"] = "Also use the Print Screen key for PrintSync",
         ["Onb_PrintScreenHint"] = "Optional. Pauses the Windows Snipping Tool shortcut and restores it if you turn this off later.",
-        ["Onb_Start"] = "Get started"
+        ["Onb_Start"] = "Get started",
+
+        // M6: advanced capture, GIF, recipes, CLI/MCP
+        ["Action_Scrolling"] = "Scrolling",
+        ["Tooltip_Scrolling"] = "Pick a window, scroll automatically and stitch the result into one tall image",
+        ["Action_RecordGif"] = "Record GIF",
+        ["Tooltip_RecordGif"] = "Select a screen area and record an animated GIF",
+        ["Action_Recipes"] = "Recipes ▾",
+        ["Menu_ManageRecipes"] = "Manage recipes…",
+        ["Menu_NoRecipes"] = "(no saved recipes — create them in Settings)",
+        ["Mode_Scrolling"] = "Scrolling",
+        ["Status_ScrollingStart"] = "Capturing and scrolling window…",
+        ["Status_GifRecording"] = "Recording GIF… {0}",
+        ["Status_GifEncoding"] = "Encoding animated GIF…",
+        ["Status_GifSaved"] = "GIF saved to {0}",
+        ["Status_RecipeRunning"] = "Running recipe: {0}",
+        ["Settings_GifDuration"] = "GIF RECORDING DURATION",
+        ["Settings_Recipes"] = "CAPTURE RECIPES (DELAY IS TAKEN FROM CAPTURE DELAY ABOVE)",
+        ["Settings_AddRecipe"] = "Add recipe",
+        ["Settings_RemoveRecipe"] = "Remove selected",
+        ["Post_Preview"] = "Keep preview",
+        ["Post_Copy"] = "Copy image",
+        ["Post_Edit"] = "Open editor"
     };
 
     internal static readonly Dictionary<string, string> PortugueseStrings = new(StringComparer.Ordinal)
@@ -342,7 +364,29 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Onb_LocalBody"] = "Cada captura é guardada numa biblioteca local e o reconhecimento de texto corre 100% offline no seu dispositivo. Feche a janela para manter o PrintSync na bandeja do sistema.",
         ["Onb_PrintScreenOptIn"] = "Usar também a tecla Print Screen para o PrintSync",
         ["Onb_PrintScreenHint"] = "Opcional. Coloca em pausa o atalho da Ferramenta de Recorte do Windows e repõe-o se desativar esta opção mais tarde.",
-        ["Onb_Start"] = "Começar a usar"
+        ["Onb_Start"] = "Começar a usar",
+
+        // M6: captura avançada, GIF, receitas, CLI/MCP
+        ["Action_Scrolling"] = "Deslocamento",
+        ["Tooltip_Scrolling"] = "Escolher uma janela, fazer scroll automático e unir tudo numa imagem alta",
+        ["Action_RecordGif"] = "Gravar GIF",
+        ["Tooltip_RecordGif"] = "Selecionar uma área do ecrã e gravar um GIF animado",
+        ["Action_Recipes"] = "Receitas ▾",
+        ["Menu_ManageRecipes"] = "Gerir receitas…",
+        ["Menu_NoRecipes"] = "(sem receitas — crie-as nas Definições)",
+        ["Mode_Scrolling"] = "Com deslocamento",
+        ["Status_ScrollingStart"] = "A capturar e a fazer scroll na janela…",
+        ["Status_GifRecording"] = "A gravar GIF… {0}",
+        ["Status_GifEncoding"] = "A codificar GIF animado…",
+        ["Status_GifSaved"] = "GIF guardado em {0}",
+        ["Status_RecipeRunning"] = "A executar receita: {0}",
+        ["Settings_GifDuration"] = "DURAÇÃO DA GRAVAÇÃO GIF",
+        ["Settings_Recipes"] = "RECEITAS DE CAPTURA (USAM O ATRASO ESCOLHIDO ACIMA)",
+        ["Settings_AddRecipe"] = "Adicionar receita",
+        ["Settings_RemoveRecipe"] = "Remover selecionada",
+        ["Post_Preview"] = "Manter pré-visualização",
+        ["Post_Copy"] = "Copiar imagem",
+        ["Post_Edit"] = "Abrir no editor"
     };
 
     // Declared after the string tables so their static initializers run first.

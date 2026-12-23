@@ -55,6 +55,33 @@
 
             <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
 
+            <TextBlock Text="{local:Loc Settings_GifDuration}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="Gif3" Style="{StaticResource ChipRadio}" Content="3 s" GroupName="GifDuration"/>
+                <RadioButton x:Name="Gif5" Style="{StaticResource ChipRadio}" Content="5 s" GroupName="GifDuration"/>
+                <RadioButton x:Name="Gif8" Style="{StaticResource ChipRadio}" Content="8 s" GroupName="GifDuration"/>
+            </StackPanel>
+
+            <TextBlock Text="{local:Loc Settings_Recipes}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
+            <ListBox x:Name="RecipesList" Height="96" Background="#0E1118" Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}"/>
+            <TextBox x:Name="RecipeNameBox" Margin="0,8,0,8" MaxLength="40"/>
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="RModeRegion" Style="{StaticResource ChipRadio}" Content="{local:Loc Action_Region}" GroupName="RecipeMode"/>
+                <RadioButton x:Name="RModeFull" Style="{StaticResource ChipRadio}" Content="{local:Loc Action_Fullscreen}" GroupName="RecipeMode"/>
+                <RadioButton x:Name="RModeWindow" Style="{StaticResource ChipRadio}" Content="{local:Loc Action_Window}" GroupName="RecipeMode"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <RadioButton x:Name="PostPreview" Style="{StaticResource ChipRadio}" Content="{local:Loc Post_Preview}" GroupName="RecipePost"/>
+                <RadioButton x:Name="PostCopy" Style="{StaticResource ChipRadio}" Content="{local:Loc Post_Copy}" GroupName="RecipePost"/>
+                <RadioButton x:Name="PostEdit" Style="{StaticResource ChipRadio}" Content="{local:Loc Post_Edit}" GroupName="RecipePost"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Settings_AddRecipe}" Click="AddRecipe_Click" Padding="14,7" FontSize="12.5"/>
+                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Settings_RemoveRecipe}" Click="RemoveRecipe_Click" Padding="14,7" FontSize="12.5" Margin="8,0,0,0"/>
+            </StackPanel>
+
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+
             <TextBlock Text="{local:Loc Settings_ExportFormat}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
             <StackPanel Orientation="Horizontal">
                 <RadioButton x:Name="FormatPng" Style="{StaticResource ChipRadio}" Content="PNG" GroupName="ExportFormat"/>

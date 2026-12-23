@@ -34,6 +34,17 @@ public static class ScreenCapture
         return bmp;
     }
 
+    /// <summary>Captures a specific rectangle of the physical screen in screen coordinates.</summary>
+    public static Bitmap CaptureRegion(int x, int y, int width, int height)
+    {
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.CopyFromScreen(x, y, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
+        return bmp;
+    }
+
     /// <summary>Encodes a bitmap as PNG with all ancillary metadata chunks stripped.</summary>
     public static byte[] ToPng(Bitmap bmp)
     {
