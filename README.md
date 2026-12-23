@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones M1 through M7 are implemented (v1.0.0), plus configurable global hotkeys (M8). Current features:
+All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0). Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture

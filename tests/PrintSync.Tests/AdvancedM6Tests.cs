@@ -142,6 +142,7 @@ public sealed class AdvancedM6Tests
         string init = mcp.HandleLine("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""")!;
         Assert.Contains("\"protocolVersion\":\"2025-06-18\"", init);
         Assert.Contains("\"name\":\"printsync\"", init);
+        Assert.Contains($"\"version\":\"{PrintSync.Services.AppVersion.Current}\"", init);
 
         Assert.Null(mcp.HandleLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""));
         Assert.NotNull(mcp.HandleLine("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}"""));

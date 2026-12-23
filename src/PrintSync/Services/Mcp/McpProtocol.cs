@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using PrintSync.Services;
 
 namespace PrintSync.Services.Mcp;
 
@@ -53,7 +54,7 @@ public sealed class McpProtocol
                     {
                         ["protocolVersion"] = string.IsNullOrWhiteSpace(requested) ? DefaultProtocolVersion : requested,
                         ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                        ["serverInfo"] = new JsonObject { ["name"] = "printsync", ["version"] = "1.0.0" }
+                        ["serverInfo"] = new JsonObject { ["name"] = "printsync", ["version"] = AppVersion.Current }
                     });
                 case "ping":
                     return isNotification ? null : ResultResponse(idNode, new JsonObject());
