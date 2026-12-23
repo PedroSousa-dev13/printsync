@@ -1,19 +1,26 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using PrintSync.Services;
 using PrintSync.Services.Export;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Views;
 
-/// <summary>Modal settings dialog: capture, filename, export format, upload destinations and Print Screen takeover.</summary>
+/// <summary>Modal settings dialog: language, capture, filename, library, export format, upload and Print Screen takeover.</summary>
 public partial class SettingsWindow : Window
 {
     public int DelaySeconds { get; private set; }
-    public string FilenameTemplate { get; private set; }
+    public string FilenameTemplate { get; private set; } = "";
     public bool UsePrintScreenKey { get; private set; }
-    public string PrintScreenAction { get; private set; }
-    public string ExportFormat { get; private set; }
-    public string UploadType { get; private set; }
+    public string PrintScreenAction { get; private set; } = AppSettings.PrintScreenRegion;
+    public string ExportFormat { get; private set; } = AppSettings.ExportPng;
+    public string UploadType { get; private set; } = AppSettings.UploadHttp;
+    public string UiLanguage { get; private set; } = Localizer.SystemPreference;
+    public int MaxHistory { get; private set; } = 100;
+    public bool ShowOnboardingRequested { get; private set; }
 
     private readonly string _httpTokenProtected;
     private readonly string _webhookTokenProtected;
@@ -28,11 +35,23 @@ public partial class SettingsWindow : Window
         PrintScreenAction = AppSettings.NormalizePrintScreenAction(settings.PrintScreenAction);
         ExportFormat = AppSettings.NormalizeExportFormat(settings.ExportFormat);
         UploadType = AppSettings.NormalizeUploadType(settings.UploadType);
+        UiLanguage = Localizer.NormalizePreference(settings.Language);
+        _originalLanguage = UiLanguage;
+        MaxHistory = settings.MaxHistory;
         _httpTokenProtected = settings.HttpTokenProtected;
         _webhookTokenProtected = settings.WebhookTokenProtected;
         _s3SecretProtected = settings.S3SecretKeyProtected;
 
         TemplateBox.Text = settings.FilenameTemplate;
+
+        (UiLanguage switch
+        {
+            Localizer.English => LangEn,
+            Localizer.Portuguese => LangPt,
+            _ => LangSystem
+        }).IsChecked = true;
+
+        MaxHistoryBox.Text = settings.MaxHistory.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var target = settings.DelaySeconds switch
         {
@@ -81,9 +100,16 @@ public partial class SettingsWindow : Window
         S3PublicUrlBox.Text = settings.S3PublicBaseUrl;
 
         PrintScreenToggle.IsChecked = settings.UsePrintScreenKey;
+
+        // Live preview of language choice while editing settings.
+        LangSystem.Checked += (_, _) => PreviewLanguage(Localizer.SystemPreference);
+        LangEn.Checked += (_, _) => PreviewLanguage(Localizer.English);
+        LangPt.Checked += (_, _) => PreviewLanguage(Localizer.Portuguese);
+
         UpdatePrintScreenUi();
         UpdateUploadPanels();
 
+        Closed += (_, _) => Localizer.Instance.SetLanguagePreference(_originalLanguage);
         MouseLeftButtonDown += (_, e) =>
         {
             if (e.ButtonState == MouseButtonState.Pressed) DragMove();
@@ -95,16 +121,25 @@ public partial class SettingsWindow : Window
         };
     }
 
+    private string _originalLanguage { get; }
+
+    private void PreviewLanguage(string preference)
+    {
+        if (UiLanguage == preference) return;
+        UiLanguage = preference;
+        Localizer.Instance.SetLanguagePreference(preference);
+        UpdatePrintScreenUi();
+    }
+
     private void PrintScreenToggle_Changed(object sender, RoutedEventArgs e) => UpdatePrintScreenUi();
 
     private void UpdatePrintScreenUi()
     {
         if (PrintScreenOptions is null || PrintScreenStatusText is null) return;
+        var loc = Localizer.Instance;
         bool on = PrintScreenToggle.IsChecked == true;
         PrintScreenOptions.IsEnabled = on;
-        PrintScreenStatusText.Text = on
-            ? "Active: Print Screen will be handled by PrintSync and Windows' Snipping Tool shortcut is paused."
-            : "Off: Print Screen keeps its normal Windows behaviour.";
+        PrintScreenStatusText.Text = loc.Get(on ? "Settings_PrintScreenOn" : "Settings_PrintScreenOff");
     }
 
     private void UploadType_Checked(object sender, RoutedEventArgs e) => UpdateUploadPanels();
@@ -115,6 +150,25 @@ public partial class SettingsWindow : Window
         HttpPanel.Visibility = UploadHttp.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         WebhookPanel.Visibility = UploadWebhook.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         S3Panel.Visibility = UploadS3.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OpenLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppSettings.DataDirectory);
+            Process.Start("explorer.exe", $"\"{AppSettings.DataDirectory}\"");
+        }
+        catch
+        {
+            // Best-effort shell launch.
+        }
+    }
+
+    private void Onboarding_Click(object sender, RoutedEventArgs e)
+    {
+        ShowOnboardingRequested = true;
+        DialogResult = true;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -141,6 +195,16 @@ public partial class SettingsWindow : Window
                 ? AppSettings.UploadS3
                 : AppSettings.UploadHttp;
 
+        UiLanguage = LangEn.IsChecked == true ? Localizer.English
+            : LangPt.IsChecked == true ? Localizer.Portuguese
+            : Localizer.SystemPreference;
+
+        int history = MaxHistory;
+        string rawHistory = MaxHistoryBox.Text.Trim();
+        if (rawHistory.StartsWith("ComboBoxItem", StringComparison.Ordinal)) rawHistory = MaxHistory.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (int.TryParse(rawHistory, out int parsed) && parsed is >= 10 and <= 1000) history = parsed;
+        MaxHistory = history;
+
         DialogResult = true;
     }
 
@@ -153,6 +217,8 @@ public partial class SettingsWindow : Window
         settings.PrintScreenAction = PrintScreenAction;
         settings.ExportFormat = ExportFormat;
         settings.UploadType = UploadType;
+        settings.Language = UiLanguage;
+        settings.MaxHistory = MaxHistory;
 
         settings.HttpUploadUrl = HttpUrlBox.Text.Trim();
         settings.HttpFieldName = string.IsNullOrWhiteSpace(HttpFieldBox.Text) ? "file" : HttpFieldBox.Text.Trim();

@@ -1,0 +1,57 @@
+<Window x:Class="PrintSync.Views.OnboardingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PrintSync.Services.Localization"
+        Title="PrintSync" Icon="pack://application:,,,/Assets/PrintSync.png" Width="600" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        FontFamily="Segoe UI" Foreground="{StaticResource Text}">
+    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" Padding="32,28">
+        <StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <Image Source="pack://application:,,,/Assets/PrintSync.png" Width="46" Height="46"/>
+                <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{local:Loc Onb_Welcome}" FontFamily="Segoe UI Semibold" FontSize="21"/>
+                    <TextBlock Text="{local:Loc Onb_Subtitle}" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="0,3,0,0"/>
+                </StackPanel>
+            </StackPanel>
+
+            <TextBlock Text="{local:Loc Onb_LanguageLabel}" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="0,24,0,8"/>
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="LangSystem" Style="{StaticResource ChipRadio}" GroupName="OnbLanguage" Content="Auto" Checked="Language_Checked"/>
+                <RadioButton x:Name="LangEn" Style="{StaticResource ChipRadio}" GroupName="OnbLanguage" Content="English" Checked="Language_Checked"/>
+                <RadioButton x:Name="LangPt" Style="{StaticResource ChipRadio}" GroupName="OnbLanguage" Content="Português (Portugal)" Checked="Language_Checked"/>
+            </StackPanel>
+
+            <TextBlock Text="{local:Loc Onb_HotkeysTitle}" Foreground="{StaticResource Muted}" FontSize="11" FontFamily="Segoe UI Semibold" Margin="0,24,0,10"/>
+            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Right" Text="Ctrl + Shift + S" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
+                        <TextBlock Text="{local:Loc Onb_RegionHint}" FontSize="13"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Right" Text="Ctrl + Shift + F" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
+                        <TextBlock Text="{local:Loc Onb_FullHint}" FontSize="13"/>
+                    </DockPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="Ctrl + Shift + W" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
+                        <TextBlock Text="{local:Loc Onb_WindowHint}" FontSize="13"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{local:Loc Onb_LocalTitle}" Foreground="{StaticResource Muted}" FontSize="11" FontFamily="Segoe UI Semibold" Margin="0,22,0,8"/>
+            <TextBlock Text="{local:Loc Onb_LocalBody}" Foreground="{StaticResource Text}" FontSize="12.5" TextWrapping="Wrap" Opacity="0.88"/>
+
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,22,0,16"/>
+            <CheckBox x:Name="PrintScreenCheck" Style="{StaticResource ToggleSwitch}"
+                      Content="{local:Loc Onb_PrintScreenOptIn}" Margin="0,0,0,8"/>
+            <TextBlock Text="{local:Loc Onb_PrintScreenHint}" Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+                <Button Style="{StaticResource PrimaryAction}" Content="{local:Loc Onb_Start}" Click="Start_Click" Padding="24,10"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

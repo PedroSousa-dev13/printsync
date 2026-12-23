@@ -13,6 +13,7 @@ using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Services.Export;
 using PrintSync.Services.Ocr;
+using PrintSync.Services.Localization;
 using PrintSync.Views;
 using Bitmap = System.Drawing.Bitmap;
 using Drawing = System.Drawing;
@@ -62,11 +63,15 @@ public partial class MainWindow : Window
     private bool _hiddenHintShown;
     private bool _suppressSelection;
 
+    private static Localizer Loc => Localizer.Instance;
+
     public MainWindow()
     {
+        _settings = AppSettings.Load();
+        Loc.SetLanguagePreference(_settings.Language);
+
         InitializeComponent();
 
-        _settings = AppSettings.Load();
         _history = new HistoryStore(_settings.MaxHistory);
         RecentList.ItemsSource = _recent;
 
@@ -84,6 +89,11 @@ public partial class MainWindow : Window
             exit: ExitApp);
 
         UpdateDelayUi();
+        Loc.LanguageChanged += (_, _) =>
+        {
+            UpdateDelayUi();
+            if (_lastPng is null) CaptureInfo.Text = Loc.Get("Status_ReadyLibrary");
+        };
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -94,6 +104,8 @@ public partial class MainWindow : Window
         _source?.AddHook(WndProc);
         RegisterHotkeys();
         ApplyPrintScreenOnStartup();
+        if (!_settings.OnboardingCompleted)
+            Dispatcher.BeginInvoke(new Action(ShowOnboarding));
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -127,9 +139,7 @@ public partial class MainWindow : Window
         bool region = RegisterHotKey(_hwnd, HotkeyRegionId, ModControl | ModShift | ModNoRepeat, VkS);
         bool full = RegisterHotKey(_hwnd, HotkeyFullscreenId, ModControl | ModShift | ModNoRepeat, VkF);
         bool window = RegisterHotKey(_hwnd, HotkeyWindowId, ModControl | ModShift | ModNoRepeat, VkW);
-        StatusText.Text = region && full && window
-            ? "Ready · Ctrl+Shift+S region · Ctrl+Shift+F full screen · Ctrl+Shift+W window"
-            : "Ready · some hotkeys are already in use by another app (use the buttons)";
+        StatusText.Text = Loc.Get(region && full && window ? "Status_HotkeysOk" : "Status_HotkeysPartial");
     }
 
     private void UnregisterHotkeys()
@@ -180,8 +190,7 @@ public partial class MainWindow : Window
             if (_settings.PrintScreenBackupPending && !_printScreen.Disable(_settings))
             {
                 SaveSettings();
-                ReportPrintScreenProblem(userInitiated,
-                    "Could not restore the Windows Print Screen setting. PrintSync will retry on the next start.");
+                ReportPrintScreenProblem(userInitiated, Loc.Get("Error_RestorePrintScreen"));
                 return false;
             }
 
@@ -194,7 +203,7 @@ public partial class MainWindow : Window
             _settings.UsePrintScreenKey = false;
             if (_settings.PrintScreenBackupPending) _printScreen.Disable(_settings);
             SaveSettings();
-            ReportPrintScreenProblem(userInitiated, "Could not change the Windows Print Screen setting.");
+            ReportPrintScreenProblem(userInitiated, Loc.Get("Error_ChangePrintScreen"));
             return false;
         }
 
@@ -207,8 +216,7 @@ public partial class MainWindow : Window
             _settings.UsePrintScreenKey = false;
             _printScreen.Disable(_settings);
             SaveSettings();
-            ReportPrintScreenProblem(userInitiated,
-                "The Print Screen key is already in use by another app. Close that app or change its Print Screen shortcut, then try again.");
+            ReportPrintScreenProblem(userInitiated, Loc.Get("Error_PrintScreenBusy"));
             return false;
         }
 
@@ -274,7 +282,8 @@ public partial class MainWindow : Window
 
     private void UpdateDelayUi()
     {
-        DelayButtonText.Text = _settings.DelaySeconds == 0 ? "Delay: Off" : $"Delay: {_settings.DelaySeconds} s";
+        DelayButtonText.Text = Loc.Format("Delay_Value",
+            _settings.DelaySeconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_Seconds", _settings.DelaySeconds));
     }
 
     private void SaveSettings()
@@ -285,7 +294,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not save settings: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_SaveSettingsError", ex.Message);
         }
     }
 
@@ -307,24 +316,55 @@ public partial class MainWindow : Window
         {
             dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
-        if (dialog.ShowDialog() != true) return;
+        bool confirmed = dialog.ShowDialog() == true;
+        Loc.SetLanguagePreference(_settings.Language);
 
-        dialog.ApplyTo(_settings);
+        if (confirmed)
+        {
+            dialog.ApplyTo(_settings);
+            Loc.SetLanguagePreference(_settings.Language);
 
-        bool printScreenChanged = printScreenBefore || _settings.UsePrintScreenKey;
-        if (printScreenChanged)
-        {
-            if (ApplyPrintScreenSetting(userInitiated: true))
-                StatusText.Text = "Settings saved";
-        }
-        else
-        {
-            SaveSettings();
-            StatusText.Text = "Settings saved";
+            bool printScreenChanged = printScreenBefore || _settings.UsePrintScreenKey;
+            if (printScreenChanged)
+            {
+                if (ApplyPrintScreenSetting(userInitiated: true))
+                    StatusText.Text = Loc.Get("Status_SettingsSaved");
+            }
+            else
+            {
+                SaveSettings();
+                StatusText.Text = Loc.Get("Status_SettingsSaved");
+            }
         }
 
         UpdateDelayUi();
         UpdateUploadButton();
+
+        if (confirmed && dialog.ShowOnboardingRequested)
+            ShowOnboarding();
+    }
+
+    private void ShowOnboarding()
+    {
+        bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
+        var dialog = new OnboardingWindow(_settings.Language, _settings.UsePrintScreenKey);
+        if (IsVisible) dialog.Owner = this;
+        else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowDialog();
+
+        _settings.Language = dialog.SelectedLanguage;
+        Loc.SetLanguagePreference(dialog.SelectedLanguage);
+        _settings.UsePrintScreenKey = dialog.UsePrintScreen;
+        _settings.OnboardingCompleted = true;
+
+        if (printScreenBefore || _settings.UsePrintScreenKey)
+            ApplyPrintScreenSetting(userInitiated: false);
+        else
+            SaveSettings();
+
+        UpdateDelayUi();
+        UpdateUploadButton();
+        StatusText.Text = Loc.Get("Status_HotkeysOk");
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -340,9 +380,10 @@ public partial class MainWindow : Window
     private void Delay_Click(object sender, RoutedEventArgs e)
     {
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        DarkMenuRenderer.Apply(menu);
         foreach (int seconds in AppSettings.DelayChoices)
         {
-            var item = new Forms.ToolStripMenuItem(seconds == 0 ? "Off" : $"{seconds} seconds")
+            var item = new Forms.ToolStripMenuItem(seconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_SecondsFull", seconds))
             {
                 Checked = seconds == _settings.DelaySeconds
             };
@@ -365,12 +406,13 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not list windows: {ex.Message}";
+            StatusText.Text = Loc.Format("Error_ListWindows", ex.Message);
             return;
         }
 
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        var pick = new Forms.ToolStripMenuItem("Pick a window with the mouse...")
+        DarkMenuRenderer.Apply(menu);
+        var pick = new Forms.ToolStripMenuItem(Loc.Get("Menu_PickWindow"))
         {
             Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold)
         };
@@ -380,7 +422,7 @@ public partial class MainWindow : Window
 
         if (windows.Count == 0)
         {
-            menu.Items.Add(new Forms.ToolStripMenuItem("(no capturable windows)") { Enabled = false });
+            menu.Items.Add(new Forms.ToolStripMenuItem(Loc.Get("Menu_NoWindows")) { Enabled = false });
         }
         else
         {
@@ -398,7 +440,7 @@ public partial class MainWindow : Window
 
     private static string Shorten(string text, int max)
     {
-        if (string.IsNullOrWhiteSpace(text)) return "(untitled)";
+        if (string.IsNullOrWhiteSpace(text)) return Loc.Get("Window_Untitled");
         text = text.Replace("\r", " ").Replace("\n", " ").Trim();
         return text.Length <= max ? text : text[..(max - 1)] + "…";
     }
@@ -424,13 +466,13 @@ public partial class MainWindow : Window
             if (ok == true && overlay.SelectedPixelRect is Int32Rect pxRect)
             {
                 using Bitmap cropped = ScreenCapture.Crop(screen, pxRect);
-                SetCapture(cropped, "Region", "");
+                SetCapture(cropped, Loc.Get("Mode_Region"), "");
             }
             ShowMain();
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Capture failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
             ShowMain();
         }
         finally
@@ -448,12 +490,12 @@ public partial class MainWindow : Window
             Hide();
             await RunDelayAsync();
             using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
-            SetCapture(screen, "Full screen", "");
+            SetCapture(screen, Loc.Get("Mode_FullScreen"), "");
             ShowMain();
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Capture failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
             ShowMain();
         }
         finally
@@ -484,12 +526,12 @@ public partial class MainWindow : Window
             await RunDelayAsync();
             if (IsVisible) Hide();
             using Bitmap bmp = WindowCapture.Capture(selected);
-            SetCapture(bmp, "Window", selected.Title);
+            SetCapture(bmp, Loc.Get("Mode_Window"), selected.Title);
             ShowMain();
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Capture failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
             ShowMain();
         }
         finally
@@ -507,12 +549,12 @@ public partial class MainWindow : Window
             if (IsVisible) Hide();
             await RunDelayAsync();
             using Bitmap bmp = WindowCapture.Capture(window);
-            SetCapture(bmp, "Window", window.Title);
+            SetCapture(bmp, Loc.Get("Mode_Window"), window.Title);
             ShowMain();
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Capture failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
             ShowMain();
         }
         finally
@@ -527,7 +569,7 @@ public partial class MainWindow : Window
     {
         byte[] png = ScreenCapture.ToPng(bmp);
         string info = $"{bmp.Width} × {bmp.Height} px · PNG · {mode}";
-        string status = $"{mode} captured · auto-saved to library";
+        string status = Loc.Format("Status_CapturedSaved", mode);
 
         try
         {
@@ -536,7 +578,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            status = $"{mode} captured · library save failed: {ex.Message}";
+            status = Loc.Format("Status_CapturedLibraryFailed", mode, ex.Message);
         }
 
         PresentPng(png, info, status);
@@ -581,7 +623,7 @@ public partial class MainWindow : Window
         _lastPng = null;
         PreviewImage.Source = null;
         EmptyState.Visibility = Visibility.Visible;
-        CaptureInfo.Text = "Ready · captures are saved to your local library";
+        CaptureInfo.Text = Loc.Get("Status_ReadyLibrary");
         CopyButton.IsEnabled = false;
         SaveButton.IsEnabled = false;
         EditButton.IsEnabled = false;
@@ -606,20 +648,21 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not read the edited image: {ex.Message}";
+            StatusText.Text = Loc.Format("Error_ReadEdited", ex.Message);
             return;
         }
 
-        string info = $"{width} × {height} px · PNG · Edited";
-        string status = "Edited capture · auto-saved to library";
+        string editedMode = Loc.Get("Mode_Edited");
+        string info = $"{width} × {height} px · PNG · {editedMode}";
+        string status = Loc.Get("Status_EditedSaved");
         try
         {
-            CaptureRecord record = _history.Add(edited, width, height, "Edited", "");
+            CaptureRecord record = _history.Add(edited, width, height, editedMode, "");
             AddToRecent(record);
         }
         catch (Exception ex)
         {
-            status = $"Edited capture · library save failed: {ex.Message}";
+            status = Loc.Format("Status_EditedLibraryFailed", ex.Message);
         }
         PresentPng(edited, info, status);
     }
@@ -632,11 +675,11 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetImage(ScreenCapture.FromPng(_lastPng));
-            StatusText.Text = "Image copied to clipboard";
+            StatusText.Text = Loc.Get("Status_ImageCopied");
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Clipboard failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_ClipboardFailed", ex.Message);
         }
     }
 
@@ -649,14 +692,14 @@ public partial class MainWindow : Window
         byte[] png = _lastPng;
         long? recordId = _currentRecordId;
         CopyTextButton.IsEnabled = false;
-        StatusText.Text = "Reading text (OCR)…";
+        StatusText.Text = Loc.Get("Status_OcrReading");
         try
         {
             OcrResult result = await _ocr.RecognizeAsync(png);
             string text = result.Text.Trim();
             if (text.Length == 0)
             {
-                StatusText.Text = $"No text found in this capture · {result.ProviderName}";
+                StatusText.Text = Loc.Format("Status_OcrNoText", result.ProviderName);
                 return;
             }
 
@@ -672,18 +715,18 @@ public partial class MainWindow : Window
                 }
                 catch (Exception ex)
                 {
-                    historyWarning = $" · library not updated: {ex.Message}";
+                    historyWarning = Loc.Format("Status_OcrLibraryWarn", ex.Message);
                 }
             }
 
             bool copied = await TryCopyTextAsync(text);
             StatusText.Text = copied
-                ? $"Text copied to clipboard · {text.Length} chars · {result.ProviderName}{historyWarning}"
-                : $"OCR finished ({result.ProviderName}) but the clipboard is busy; try again.{historyWarning}";
+                ? Loc.Format("Status_OcrCopied", text.Length, result.ProviderName, historyWarning)
+                : Loc.Format("Status_OcrCopyBusy", result.ProviderName, historyWarning);
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"OCR failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_OcrFailed", ex.Message);
         }
         finally
         {
@@ -715,7 +758,7 @@ public partial class MainWindow : Window
         ExportFormat defaultFormat = ImageEncoder.Parse(_settings.ExportFormat);
         var dialog = new SaveFileDialog
         {
-            Title = "Save capture",
+            Title = Loc.Get("Dialog_SaveCapture"),
             Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg)|*.jpg|WebP image (*.webp)|*.webp",
             FilterIndex = defaultFormat switch
             {
@@ -739,11 +782,11 @@ public partial class MainWindow : Window
             byte[] encoded = ImageEncoder.Encode(_lastPng, format);
             string path = Path.ChangeExtension(dialog.FileName, ImageEncoder.Extension(format));
             File.WriteAllBytes(path, encoded);
-            StatusText.Text = $"Saved {ImageEncoder.DisplayName(format)} to {path}";
+            StatusText.Text = Loc.Format("Status_Saved", ImageEncoder.DisplayName(format), path);
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Save failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_SaveFailed", ex.Message);
         }
     }
 
@@ -754,7 +797,7 @@ public partial class MainWindow : Window
         if (_lastPng is null || _uploadBusy) return;
         _uploadBusy = true;
         UpdateUploadButton();
-        StatusText.Text = "Uploading…";
+        StatusText.Text = Loc.Get("Status_Uploading");
         try
         {
             byte[] png = _lastPng;
@@ -775,18 +818,16 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(result.Url))
             {
                 bool copied = await TryCopyTextAsync(result.Url);
-                StatusText.Text = copied
-                    ? $"Uploaded via {result.ProviderName} · link copied to clipboard · {result.Url}"
-                    : $"Uploaded via {result.ProviderName} · {result.Url}";
+                StatusText.Text = Loc.Format(copied ? "Status_UploadedLinkCopied" : "Status_Uploaded", result.ProviderName, result.Url);
             }
             else
             {
-                StatusText.Text = $"Uploaded via {result.ProviderName} · the service did not return a link";
+                StatusText.Text = Loc.Format("Status_UploadedNoLink", result.ProviderName);
             }
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Upload failed: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_UploadFailed", ex.Message);
         }
         finally
         {
@@ -808,7 +849,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not load library: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_LibraryLoadError", ex.Message);
         }
     }
 
@@ -834,7 +875,7 @@ public partial class MainWindow : Window
 
         RecentCountText.Text = query.Length == 0
             ? $"{_allRecent.Count} / {_settings.MaxHistory}"
-            : $"{_recent.Count} of {_allRecent.Count}";
+            : Loc.Format("Recent_FilteredCount", _recent.Count, _allRecent.Count);
     }
 
     /// <summary>Drops combining marks so "ola" matches "Olá" and vice versa.</summary>
@@ -859,11 +900,11 @@ public partial class MainWindow : Window
             byte[] png = File.ReadAllBytes(item.FilePath);
             _currentRecordId = item.Id;
             string info = $"{item.Width} × {item.Height} px · PNG · {item.Mode}";
-            PresentPng(png, info, $"Opened from library · {item.Timestamp.ToLocalTime():HH:mm:ss}");
+            PresentPng(png, info, Loc.Format("Status_OpenedLibrary", item.Timestamp.ToLocalTime().ToString("HH:mm:ss")));
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not open capture: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
         }
     }
 
@@ -878,7 +919,8 @@ public partial class MainWindow : Window
         if (RecentList.SelectedItem is not RecentItem item) return;
 
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        var copy = new Forms.ToolStripMenuItem("Copy image") { Enabled = _lastPng is not null };
+        DarkMenuRenderer.Apply(menu);
+        var copy = new Forms.ToolStripMenuItem(Loc.Get("Action_CopyImage")) { Enabled = _lastPng is not null };
         copy.Click += (_, _) => CopyCurrent();
         menu.Items.Add(copy);
 
@@ -887,7 +929,7 @@ public partial class MainWindow : Window
         menu.Items.Add(openFolder);
 
         menu.Items.Add(new Forms.ToolStripSeparator());
-        var delete = new Forms.ToolStripMenuItem("Delete from library");
+        var delete = new Forms.ToolStripMenuItem(Loc.Get("Recent_DeleteToolTip"));
         delete.Click += (_, _) => DeleteRecent(item);
         menu.Items.Add(delete);
 
@@ -911,7 +953,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Could not delete capture: {ex.Message}";
+            StatusText.Text = Loc.Format("Status_DeleteError", ex.Message);
             return;
         }
 
@@ -941,7 +983,7 @@ public partial class MainWindow : Window
                 ClearPreview();
             }
         }
-        StatusText.Text = "Capture deleted from library";
+        StatusText.Text = Loc.Get("Status_CaptureDeleted");
     }
 
     private static void RevealInExplorer(string filePath)

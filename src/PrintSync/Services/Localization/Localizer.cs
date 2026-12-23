@@ -1,0 +1,369 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Markup;
+
+namespace PrintSync.Services.Localization;
+
+/// <summary>
+/// Lightweight runtime localizer: supports live language switching through the indexer binding
+/// used by <see cref="LocExtension"/> and plain <see cref="Get"/> lookups for code-behind strings.
+/// Preferences: "system" (follow Windows UI culture), "en" or "pt-PT".
+/// </summary>
+public sealed class Localizer : INotifyPropertyChanged
+{
+    public const string SystemPreference = "system";
+    public const string English = "en";
+    public const string Portuguese = "pt-PT";
+
+    public static readonly string[] LanguagePreferences = [SystemPreference, English, Portuguese];
+
+    private IReadOnlyDictionary<string, string> _strings;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public event EventHandler? LanguageChanged;
+
+    public string Preference { get; private set; } = SystemPreference;
+    public string CurrentLanguage { get; private set; } = English;
+
+    private Localizer()
+    {
+        _strings = EnglishStrings;
+        ApplyCulture(CurrentLanguage);
+    }
+
+    public string this[string key] => Get(key);
+
+    public static string NormalizePreference(string? preference) => preference?.Trim() switch
+    {
+        English => English,
+        Portuguese => Portuguese,
+        _ => SystemPreference
+    };
+
+    public static string ResolveLanguage(string? preference)
+    {
+        string normalized = NormalizePreference(preference);
+        if (normalized != SystemPreference) return normalized;
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("pt", StringComparison.OrdinalIgnoreCase)
+            ? Portuguese
+            : English;
+    }
+
+    public void SetLanguagePreference(string? preference)
+    {
+        string normalized = NormalizePreference(preference);
+        string resolved = ResolveLanguage(normalized);
+        Preference = normalized;
+        CurrentLanguage = resolved;
+        _strings = resolved == Portuguese ? PortugueseStrings : EnglishStrings;
+        ApplyCulture(resolved);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        LanguageChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public string Get(string key) => _strings.TryGetValue(key, out string? value) ? value : key;
+
+    public string Format(string key, params object[] args) =>
+        string.Format(CultureInfo.CurrentCulture, Get(key), args);
+
+    public static IReadOnlyCollection<string> KeysForTests(string language) =>
+        (language == Portuguese ? PortugueseStrings : EnglishStrings).Keys.ToArray();
+
+    public static IReadOnlyList<string> ValuesForTests(string language, string key) =>
+        [(language == Portuguese ? PortugueseStrings : EnglishStrings)[key]];
+
+    private static void ApplyCulture(string language)
+    {
+        try
+        {
+            var culture = new CultureInfo(language);
+            CultureInfo.CurrentCulture = culture;
+            CultureInfo.CurrentUICulture = culture;
+        }
+        catch (CultureNotFoundException)
+        {
+            // Keep the process default culture.
+        }
+    }
+
+    internal static readonly Dictionary<string, string> EnglishStrings = new(StringComparer.Ordinal)
+    {
+        ["Tagline"] = "PRECISION CAPTURE",
+        ["Nav_Capture"] = "Capture",
+        ["Nav_Editor"] = "Editor",
+        ["Nav_Ocr"] = "OCR",
+        ["Nav_Privacy"] = "Privacy",
+        ["Nav_Ready"] = "built in",
+        ["Recent_Title"] = "RECENT",
+        ["Recent_SearchPlaceholder"] = "Search OCR text…",
+        ["Recent_DeleteToolTip"] = "Delete from library",
+        ["Title_Capture"] = "Capture",
+        ["Tooltip_Settings"] = "Settings",
+        ["Tooltip_Minimize"] = "Minimize",
+        ["Tooltip_CloseTray"] = "Close to tray",
+        ["Hero_Title"] = "Capture with intent.",
+        ["Hero_Subtitle"] = "Fast, local-first screenshots with OCR and privacy built in.",
+        ["Action_Region"] = "Region capture",
+        ["Action_Fullscreen"] = "Full screen",
+        ["Action_Window"] = "Window",
+        ["Tooltip_Delay"] = "Capture delay",
+        ["Delay_Off"] = "Off",
+        ["Delay_Value"] = "Delay: {0}",
+        ["Delay_Seconds"] = "{0} s",
+        ["Delay_SecondsFull"] = "{0} seconds",
+        ["Empty_Title"] = "No capture yet",
+        ["Empty_Subtitle"] = "Press Ctrl+Shift+S or pick a capture mode above.",
+        ["Action_Upload"] = "Upload",
+        ["Tooltip_Upload"] = "Upload the capture using the destination configured in Settings",
+        ["Action_CopyText"] = "Copy text",
+        ["Tooltip_CopyText"] = "Extract text with local OCR and copy it to the clipboard",
+        ["Action_Edit"] = "Edit",
+        ["Action_Save"] = "Save",
+        ["Action_CopyImage"] = "Copy image",
+        ["Status_ReadyLibrary"] = "Ready · captures are saved to your local library",
+        ["Status_BarFooter"] = "Local-first · offline OCR",
+        ["Status_HotkeysOk"] = "Ready · Ctrl+Shift+S region · Ctrl+Shift+F full screen · Ctrl+Shift+W window",
+        ["Status_HotkeysPartial"] = "Ready · some hotkeys are already in use by another app (use the buttons)",
+        ["Error_RestorePrintScreen"] = "Could not restore the Windows Print Screen setting. PrintSync will retry on the next start.",
+        ["Error_ChangePrintScreen"] = "Could not change the Windows Print Screen setting.",
+        ["Error_PrintScreenBusy"] = "The Print Screen key is already in use by another app. Close that app or change its Print Screen shortcut, then try again.",
+        ["Status_SettingsSaved"] = "Settings saved",
+        ["Status_SaveSettingsError"] = "Could not save settings: {0}",
+        ["Menu_PickWindow"] = "Pick a window with the mouse...",
+        ["Menu_NoWindows"] = "(no capturable windows)",
+        ["Window_Untitled"] = "(untitled)",
+        ["Mode_Region"] = "Region",
+        ["Mode_FullScreen"] = "Full screen",
+        ["Mode_Window"] = "Window",
+        ["Mode_Edited"] = "Edited",
+        ["Error_CaptureFailed"] = "Capture failed: {0}",
+        ["Error_ListWindows"] = "Could not list windows: {0}",
+        ["Status_CapturedSaved"] = "{0} captured · auto-saved to library",
+        ["Status_CapturedLibraryFailed"] = "{0} captured · library save failed: {1}",
+        ["Status_EditedSaved"] = "Edited capture · auto-saved to library",
+        ["Status_EditedLibraryFailed"] = "Edited capture · library save failed: {0}",
+        ["Error_ReadEdited"] = "Could not read the edited image: {0}",
+        ["Status_ImageCopied"] = "Image copied to clipboard",
+        ["Status_ClipboardFailed"] = "Clipboard failed: {0}",
+        ["Status_OcrReading"] = "Reading text (OCR)…",
+        ["Status_OcrNoText"] = "No text found in this capture · {0}",
+        ["Status_OcrLibraryWarn"] = " · library not updated: {0}",
+        ["Status_OcrCopied"] = "Text copied to clipboard · {0} chars · {1}{2}",
+        ["Status_OcrCopyBusy"] = "OCR finished ({0}) but the clipboard is busy; try again.{1}",
+        ["Status_OcrFailed"] = "OCR failed: {0}",
+        ["Dialog_SaveCapture"] = "Save capture",
+        ["Status_Saved"] = "Saved {0} to {1}",
+        ["Status_SaveFailed"] = "Save failed: {0}",
+        ["Status_Uploading"] = "Uploading…",
+        ["Status_UploadedLinkCopied"] = "Uploaded via {0} · link copied to clipboard · {1}",
+        ["Status_Uploaded"] = "Uploaded via {0} · {1}",
+        ["Status_UploadedNoLink"] = "Uploaded via {0} · the service did not return a link",
+        ["Status_UploadFailed"] = "Upload failed: {0}",
+        ["Status_LibraryLoadError"] = "Could not load library: {0}",
+        ["Status_CaptureOpenError"] = "Could not open capture: {0}",
+        ["Status_OpenedLibrary"] = "Opened from library · {0}",
+        ["Status_DeleteError"] = "Could not delete capture: {0}",
+        ["Status_CaptureDeleted"] = "Capture deleted from library",
+        ["Recent_FilteredCount"] = "{0} of {1}",
+        ["Tray_HintTitle"] = "PrintSync is still running",
+        ["Tray_HintBody"] = "Captures and hotkeys stay available here. Right-click the tray icon to exit.",
+        ["Tray_CaptureRegion"] = "Capture region",
+        ["Tray_CaptureFull"] = "Capture full screen",
+        ["Tray_CaptureWindow"] = "Capture window",
+        ["Tray_Delay"] = "Delay",
+        ["Tray_Settings"] = "Settings...",
+        ["Tray_Show"] = "Show PrintSync",
+        ["Tray_Exit"] = "Exit",
+
+        // Settings
+        ["Settings_Title"] = "Settings",
+        ["Settings_CaptureDelay"] = "CAPTURE DELAY",
+        ["Settings_DelayOff"] = "Off",
+        ["Settings_DelayHint"] = "A countdown appears before each capture, giving you time to arrange the screen.",
+        ["Settings_FilenameTemplate"] = "FILENAME TEMPLATE",
+        ["Settings_TemplateTokens"] = "Tokens: {yyyy-MM-dd_HH-mm-ss}, {yyyy-MM-dd}, {HH-mm-ss}, {yyyy}. Invalid characters are replaced with underscore.",
+        ["Settings_ExportFormat"] = "EXPORT FORMAT",
+        ["Settings_ExportFormatHint"] = "Used as the default format when saving and uploading. PNG is lossless and keeps transparency.",
+        ["Settings_Upload"] = "UPLOAD",
+        ["Settings_UploadHint"] = "The Upload button sends the current capture to the selected destination, then copies the returned URL to the clipboard if the service provides one (\"url\" field or Location header).",
+        ["Settings_PrintScreenKey"] = "PRINT SCREEN KEY",
+        ["Settings_UsePrintScreen"] = "Use Print Screen for PrintSync",
+        ["Settings_PrintScreenOn"] = "Active: Print Screen will be handled by PrintSync and Windows' Snipping Tool shortcut is paused.",
+        ["Settings_PrintScreenOff"] = "Off: Print Screen keeps its normal Windows behaviour.",
+        ["Settings_PrintScreenHint"] = "PrintSync turns off Windows' \"Use the Print screen key to open Snipping Tool\" setting and captures Print Screen itself. Turning this option off restores your previous Windows setting.",
+        ["Settings_Language"] = "LANGUAGE",
+        ["Settings_LanguageSystem"] = "Automatic (Windows language)",
+        ["Settings_LanguageHint"] = "Changes the interface language immediately. Automatic follows the Windows display language.",
+        ["Settings_Library"] = "LIBRARY & ONBOARDING",
+        ["Settings_MaxHistory"] = "Captures kept in local library",
+        ["Settings_OpenLibrary"] = "Open library folder",
+        ["Settings_ReopenOnboarding"] = "Show welcome guide",
+        ["Settings_Cancel"] = "Cancel",
+
+        // Onboarding
+        ["Onb_Welcome"] = "Welcome to PrintSync",
+        ["Onb_Subtitle"] = "Local-first screenshots with editor, offline OCR and private sharing.",
+        ["Onb_LanguageLabel"] = "Interface language",
+        ["Onb_HotkeysTitle"] = "CAPTURE FROM ANYWHERE",
+        ["Onb_RegionHint"] = "Select a region",
+        ["Onb_FullHint"] = "Capture full screen",
+        ["Onb_WindowHint"] = "Pick a window",
+        ["Onb_LocalTitle"] = "YOUR CAPTURES STAY YOURS",
+        ["Onb_LocalBody"] = "Every capture is saved to a local library (newest 100) and text recognition runs 100% offline on your device. Close the window to keep PrintSync in the system tray.",
+        ["Onb_PrintScreenOptIn"] = "Also use the Print Screen key for PrintSync",
+        ["Onb_PrintScreenHint"] = "Optional. Pauses the Windows Snipping Tool shortcut and restores it if you turn this off later.",
+        ["Onb_Start"] = "Get started"
+    };
+
+    internal static readonly Dictionary<string, string> PortugueseStrings = new(StringComparer.Ordinal)
+    {
+        ["Tagline"] = "CAPTURA DE PRECISÃO",
+        ["Nav_Capture"] = "Captura",
+        ["Nav_Editor"] = "Editor",
+        ["Nav_Ocr"] = "OCR",
+        ["Nav_Privacy"] = "Privacidade",
+        ["Nav_Ready"] = "incluído",
+        ["Recent_Title"] = "RECENTES",
+        ["Recent_SearchPlaceholder"] = "Pesquisar texto OCR…",
+        ["Recent_DeleteToolTip"] = "Eliminar da biblioteca",
+        ["Title_Capture"] = "Captura",
+        ["Tooltip_Settings"] = "Definições",
+        ["Tooltip_Minimize"] = "Minimizar",
+        ["Tooltip_CloseTray"] = "Fechar para a bandeja",
+        ["Hero_Title"] = "Capture com intenção.",
+        ["Hero_Subtitle"] = "Capturas rápidas e locais com OCR e privacidade integrados.",
+        ["Action_Region"] = "Capturar região",
+        ["Action_Fullscreen"] = "Ecrã inteiro",
+        ["Action_Window"] = "Janela",
+        ["Tooltip_Delay"] = "Atraso da captura",
+        ["Delay_Off"] = "Desativado",
+        ["Delay_Value"] = "Atraso: {0}",
+        ["Delay_Seconds"] = "{0} s",
+        ["Delay_SecondsFull"] = "{0} segundos",
+        ["Empty_Title"] = "Ainda sem capturas",
+        ["Empty_Subtitle"] = "Prima Ctrl+Shift+S ou escolha um modo de captura acima.",
+        ["Action_Upload"] = "Enviar",
+        ["Tooltip_Upload"] = "Enviar a captura para o destino configurado nas Definições",
+        ["Action_CopyText"] = "Copiar texto",
+        ["Tooltip_CopyText"] = "Extrair texto com OCR local e copiá-lo para a área de transferência",
+        ["Action_Edit"] = "Editar",
+        ["Action_Save"] = "Guardar",
+        ["Action_CopyImage"] = "Copiar imagem",
+        ["Status_ReadyLibrary"] = "Pronto · as capturas são guardadas na biblioteca local",
+        ["Status_BarFooter"] = "Local-first · OCR offline",
+        ["Status_HotkeysOk"] = "Pronto · Ctrl+Shift+S região · Ctrl+Shift+F ecrã inteiro · Ctrl+Shift+W janela",
+        ["Status_HotkeysPartial"] = "Pronto · alguns atalhos já estão em uso por outra aplicação (use os botões)",
+        ["Error_RestorePrintScreen"] = "Não foi possível repor a definição do Windows para Print Screen. O PrintSync voltará a tentar no próximo arranque.",
+        ["Error_ChangePrintScreen"] = "Não foi possível alterar a definição do Windows para Print Screen.",
+        ["Error_PrintScreenBusy"] = "A tecla Print Screen já está a ser usada por outra aplicação. Feche essa aplicação ou altere o respetivo atalho e tente novamente.",
+        ["Status_SettingsSaved"] = "Definições guardadas",
+        ["Status_SaveSettingsError"] = "Não foi possível guardar as definições: {0}",
+        ["Menu_PickWindow"] = "Escolher uma janela com o rato...",
+        ["Menu_NoWindows"] = "(sem janelas capturáveis)",
+        ["Window_Untitled"] = "(sem título)",
+        ["Mode_Region"] = "Região",
+        ["Mode_FullScreen"] = "Ecrã inteiro",
+        ["Mode_Window"] = "Janela",
+        ["Mode_Edited"] = "Editada",
+        ["Error_CaptureFailed"] = "Falha na captura: {0}",
+        ["Error_ListWindows"] = "Não foi possível listar as janelas: {0}",
+        ["Status_CapturedSaved"] = "{0} capturado · guardado automaticamente na biblioteca",
+        ["Status_CapturedLibraryFailed"] = "{0} capturado · falha ao guardar na biblioteca: {1}",
+        ["Status_EditedSaved"] = "Captura editada · guardada automaticamente na biblioteca",
+        ["Status_EditedLibraryFailed"] = "Captura editada · falha ao guardar na biblioteca: {0}",
+        ["Error_ReadEdited"] = "Não foi possível ler a imagem editada: {0}",
+        ["Status_ImageCopied"] = "Imagem copiada para a área de transferência",
+        ["Status_ClipboardFailed"] = "Falha na área de transferência: {0}",
+        ["Status_OcrReading"] = "A ler texto (OCR)…",
+        ["Status_OcrNoText"] = "Não foi encontrado texto nesta captura · {0}",
+        ["Status_OcrLibraryWarn"] = " · biblioteca não atualizada: {0}",
+        ["Status_OcrCopied"] = "Texto copiado · {0} carateres · {1}{2}",
+        ["Status_OcrCopyBusy"] = "OCR concluído ({0}), mas a área de transferência está ocupada; tente novamente.{1}",
+        ["Status_OcrFailed"] = "Falha no OCR: {0}",
+        ["Dialog_SaveCapture"] = "Guardar captura",
+        ["Status_Saved"] = "{0} guardado em {1}",
+        ["Status_SaveFailed"] = "Falha ao guardar: {0}",
+        ["Status_Uploading"] = "A enviar…",
+        ["Status_UploadedLinkCopied"] = "Enviado via {0} · ligação copiada · {1}",
+        ["Status_Uploaded"] = "Enviado via {0} · {1}",
+        ["Status_UploadedNoLink"] = "Enviado via {0} · o serviço não devolveu uma ligação",
+        ["Status_UploadFailed"] = "Falha no envio: {0}",
+        ["Status_LibraryLoadError"] = "Não foi possível carregar a biblioteca: {0}",
+        ["Status_CaptureOpenError"] = "Não foi possível abrir a captura: {0}",
+        ["Status_OpenedLibrary"] = "Aberto da biblioteca · {0}",
+        ["Status_DeleteError"] = "Não foi possível eliminar a captura: {0}",
+        ["Status_CaptureDeleted"] = "Captura eliminada da biblioteca",
+        ["Recent_FilteredCount"] = "{0} de {1}",
+        ["Tray_HintTitle"] = "O PrintSync continua em execução",
+        ["Tray_HintBody"] = "As capturas e os atalhos continuam disponíveis aqui. Clique com o botão direito no ícone para sair.",
+        ["Tray_CaptureRegion"] = "Capturar região",
+        ["Tray_CaptureFull"] = "Capturar ecrã inteiro",
+        ["Tray_CaptureWindow"] = "Capturar janela",
+        ["Tray_Delay"] = "Atraso",
+        ["Tray_Settings"] = "Definições...",
+        ["Tray_Show"] = "Mostrar PrintSync",
+        ["Tray_Exit"] = "Sair",
+
+        // Settings
+        ["Settings_Title"] = "Definições",
+        ["Settings_CaptureDelay"] = "ATRASO DA CAPTURA",
+        ["Settings_DelayOff"] = "Desativado",
+        ["Settings_DelayHint"] = "Aparece uma contagem decrescente antes de cada captura para ter tempo de preparar o ecrã.",
+        ["Settings_FilenameTemplate"] = "MODELO DE NOME DE FICHEIRO",
+        ["Settings_TemplateTokens"] = "Tokens: {yyyy-MM-dd_HH-mm-ss}, {yyyy-MM-dd}, {HH-mm-ss}, {yyyy}. Os carateres inválidos são substituídos por underscore.",
+        ["Settings_ExportFormat"] = "FORMATO DE EXPORTAÇÃO",
+        ["Settings_ExportFormatHint"] = "Formato predefinido ao guardar e enviar. PNG é sem perdas e mantém a transparência.",
+        ["Settings_Upload"] = "ENVIO",
+        ["Settings_UploadHint"] = "O botão Enviar envia a captura atual para o destino escolhido e copia o URL devolvido para a área de transferência, caso o serviço forneça um (campo \"url\" ou cabeçalho Location).",
+        ["Settings_PrintScreenKey"] = "TECLA PRINT SCREEN",
+        ["Settings_UsePrintScreen"] = "Usar Print Screen no PrintSync",
+        ["Settings_PrintScreenOn"] = "Ativo: o Print Screen será gerido pelo PrintSync e o atalho da Ferramenta de Recorte do Windows fica em pausa.",
+        ["Settings_PrintScreenOff"] = "Desativado: o Print Screen mantém o comportamento normal do Windows.",
+        ["Settings_PrintScreenHint"] = "O PrintSync desativa a opção do Windows \"Utilizar a tecla Imprimir Ecrã para abrir a Ferramenta de Recorte\" e captura a tecla. Ao desativar esta opção, repõe a sua definição anterior.",
+        ["Settings_Language"] = "IDIOMA",
+        ["Settings_LanguageSystem"] = "Automático (idioma do Windows)",
+        ["Settings_LanguageHint"] = "Altera imediatamente o idioma da interface. Automático segue o idioma de apresentação do Windows.",
+        ["Settings_Library"] = "BIBLIOTECA E INTRODUÇÃO",
+        ["Settings_MaxHistory"] = "Capturas guardadas na biblioteca local",
+        ["Settings_OpenLibrary"] = "Abrir pasta da biblioteca",
+        ["Settings_ReopenOnboarding"] = "Mostrar guia inicial",
+        ["Settings_Cancel"] = "Cancelar",
+
+        // Onboarding
+        ["Onb_Welcome"] = "Bem-vindo ao PrintSync",
+        ["Onb_Subtitle"] = "Capturas local-first com editor, OCR offline e partilha privada.",
+        ["Onb_LanguageLabel"] = "Idioma da interface",
+        ["Onb_HotkeysTitle"] = "CAPTURE EM QUALQUER LUGAR",
+        ["Onb_RegionHint"] = "Selecionar uma região",
+        ["Onb_FullHint"] = "Capturar ecrã inteiro",
+        ["Onb_WindowHint"] = "Escolher uma janela",
+        ["Onb_LocalTitle"] = "AS SUAS CAPTURAS SÃO SUAS",
+        ["Onb_LocalBody"] = "Cada captura é guardada numa biblioteca local e o reconhecimento de texto corre 100% offline no seu dispositivo. Feche a janela para manter o PrintSync na bandeja do sistema.",
+        ["Onb_PrintScreenOptIn"] = "Usar também a tecla Print Screen para o PrintSync",
+        ["Onb_PrintScreenHint"] = "Opcional. Coloca em pausa o atalho da Ferramenta de Recorte do Windows e repõe-o se desativar esta opção mais tarde.",
+        ["Onb_Start"] = "Começar a usar"
+    };
+
+    // Declared after the string tables so their static initializers run first.
+    public static readonly Localizer Instance = new();
+}
+
+/// <summary>XAML markup extension: <c>{local:Loc Key}</c> — updates live when language changes.</summary>
+[MarkupExtensionReturnType(typeof(BindingExpression))]
+public sealed class LocExtension : MarkupExtension
+{
+    public string Key { get; }
+
+    public LocExtension(string key) => Key = key;
+
+    public override object ProvideValue(IServiceProvider serviceProvider)
+    {
+        var binding = new Binding("[" + Key + "]")
+        {
+            Source = Localizer.Instance,
+            Mode = BindingMode.OneWay
+        };
+        return binding.ProvideValue(serviceProvider);
+    }
+}

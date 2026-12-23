@@ -44,6 +44,12 @@ public sealed class AppSettings
     public int MaxHistory { get; set; } = 100;
     public bool HideToTray { get; set; } = true;
 
+    /// <summary>UI language preference: system (default), en or pt-PT.</summary>
+    public string Language { get; set; } = "system";
+
+    /// <summary>Set once the first-run welcome guide has been shown/completed.</summary>
+    public bool OnboardingCompleted { get; set; }
+
     /// <summary>True when PrintSync should own the Print Screen key.</summary>
     public bool UsePrintScreenKey { get; set; }
 
@@ -97,6 +103,8 @@ public sealed class AppSettings
                     if (!DelayChoices.Contains(loaded.DelaySeconds)) loaded.DelaySeconds = 0;
                     if (string.IsNullOrWhiteSpace(loaded.FilenameTemplate)) loaded.FilenameTemplate = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
                     if (loaded.MaxHistory < 1) loaded.MaxHistory = 100;
+                    if (loaded.MaxHistory > 1000) loaded.MaxHistory = 1000;
+                    loaded.Language = Localization.Localizer.NormalizePreference(loaded.Language);
                     loaded.PrintScreenAction = NormalizePrintScreenAction(loaded.PrintScreenAction);
                     loaded.ExportFormat = NormalizeExportFormat(loaded.ExportFormat);
                     loaded.UploadType = NormalizeUploadType(loaded.UploadType);

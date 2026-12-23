@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-Early development (M1 capture core). Current features:
+Active development — milestones M1 through M5 complete. Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -20,6 +20,8 @@ Early development (M1 capture core). Current features:
 - Editor & privacy (Edit button on a capture): non-destructive annotations (arrow, rectangle, ellipse, line, text with colour swatches), crop, and privacy redaction with blur, pixelate and blackout; undo (Ctrl+Z); edited captures are auto-saved to the library and all exported PNGs have ancillary metadata chunks stripped (text, EXIF, timestamps, colour profiles).
 - OCR (Copy text button on a capture): 100% local text extraction with bundled PP-OCRv5 Latin models via RapidOCR/ONNX (Portuguese and other Latin-script languages), tuned for low latency (capped ONNX threads + parallel line recognition), with the built-in Windows OCR as automatic fallback. Recognised text is copied to the clipboard and saved with the capture so the Recent sidebar can be searched by text (case-insensitive, accent-tolerant).
 - Export & sharing: Save as PNG, JPEG or WebP (default format in Settings, filename templates); Upload to a generic HTTP multipart endpoint, a JSON webhook (base64 data URI) or an S3-compatible bucket (AWS Signature V4, path-style). Bearer tokens and S3 secret keys are encrypted at rest with Windows DPAPI (current user); the Upload button copies the returned link to the clipboard.
+
+- Branding & UX (M5): custom multi-resolution app icon (executable, windows, tray and sidebar), refined dark theme (text inputs, tooltips, and dark context menus for both in-app menus and the system tray), first-run welcome/onboarding guide (reopenable from Settings), live UI language switching between **English** and **Português (pt-PT)** (plus automatic Windows language detection) and configurable library history size with a shortcut to open the local library folder.
 
 See the roadmap below for what comes next.
 
@@ -42,7 +44,7 @@ dotnet run --project src/PrintSync/PrintSync.csproj
 - **M2 — Editor & privacy:** done — arrows, shapes, text, crop, blur/pixelate/blackout, undo, PNG metadata stripping
 - **M3 — OCR:** done — pluggable `IOcrProvider`, local RapidOCR/ONNX engine (PP-OCRv5 Latin, bundled models) with Windows OCR fallback, "Copy text", OCR search in history
 - **M4 — Export & sharing:** done — PNG/JPG/WebP export, filename templates, generic HTTP / webhook / S3 (SigV4) uploaders, DPAPI-protected tokens
-- **M5 — Branding & UX:** polished dark theme, own icon, onboarding, i18n (pt-PT), settings
+- **M5 — Branding & UX:** done — polished dark theme and dark context menus, custom icon, first-run onboarding guide, live i18n (English / pt-PT / automatic), language & library settings
 - **M6 — Advanced:** scrolling capture, GIF/video clips, recipes, CLI/MCP integration
 
 ## Third-party libraries
