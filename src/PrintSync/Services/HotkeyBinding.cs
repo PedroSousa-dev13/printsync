@@ -21,7 +21,8 @@ public readonly record struct HotkeyBinding(uint Modifiers, int VirtualKey)
     /// modifier-less special key (PrintScreen or F1–F12). Bare letters/digits require modifiers.
     /// </summary>
     public bool IsValid =>
-        VirtualKey is >= 0x20 and <= 0xFE &&
+        VirtualKey is >= 0x08 and <= 0xFE &&
+        VirtualKey is not (0x10 or 0x11 or 0x12 or >= 0xA0 and <= 0xA5 or 0x5B or 0x5C) &&
         (Modifiers != 0 || VirtualKey == 0x2C || VirtualKey is >= 0x70 and <= 0x7B);
 
     /// <summary>Modifiers passed to RegisterHotKey (adds MOD_NOREPEAT).</summary>
@@ -80,6 +81,19 @@ public readonly record struct HotkeyBinding(uint Modifiers, int VirtualKey)
             0x20 => "Space",
             0x09 => "Tab",
             0x1B => "Esc",
+            0x0D => "Enter",
+            0x25 => "Left",
+            0x26 => "Up",
+            0x27 => "Right",
+            0x28 => "Down",
+            0x24 => "Home",
+            0x23 => "End",
+            0x21 => "PageUp",
+            0x22 => "PageDown",
+            0x2D => "Insert",
+            0x2E => "Delete",
+            0xBD => "Minus",
+            0xBB => "Equals",
             _ => "VK" + vk.ToString(CultureInfo.InvariantCulture)
         };
     }
@@ -96,6 +110,19 @@ public readonly record struct HotkeyBinding(uint Modifiers, int VirtualKey)
         return n.ToLowerInvariant() switch
         {
             "printscreen" or "prtsc" or "snapshot" => 0x2C,
+            "enter" or "return" => 0x0D,
+            "left" or "arrowleft" => 0x25,
+            "up" or "arrowup" => 0x26,
+            "right" or "arrowright" => 0x27,
+            "down" or "arrowdown" => 0x28,
+            "home" => 0x24,
+            "end" => 0x23,
+            "pageup" or "pgup" => 0x21,
+            "pagedown" or "pgdn" => 0x22,
+            "insert" or "ins" => 0x2D,
+            "delete" or "del" => 0x2E,
+            "minus" or "oemminus" => 0xBD,
+            "equals" or "equal" or "oemplus" => 0xBB,
             "space" => 0x20,
             "tab" => 0x09,
             "esc" or "escape" => 0x1B,
@@ -117,9 +144,18 @@ public sealed class HotkeySettings
     public const string DefaultFullscreen = "Ctrl+Shift+F";
     public const string DefaultWindow = "Ctrl+Shift+W";
 
+    public const string ActionLastRegion = "last_region";
+    public const string ActionActiveWindow = "active_window";
+    public const string ActionClipboardImage = "clipboard_image";
+
+    /// <summary>Extra global hotkeys beyond region/fullscreen/window. Empty value or missing key = disabled.</summary>
+    public static readonly string[] SupportedAdditionalActions =
+        [ActionLastRegion, ActionActiveWindow, ActionClipboardImage];
+
     public string Region { get; set; } = DefaultRegion;
     public string Fullscreen { get; set; } = DefaultFullscreen;
     public string Window { get; set; } = DefaultWindow;
+    public Dictionary<string, string> Additional { get; set; } = new();
 
     public static HotkeySettings Default => new();
 
@@ -156,7 +192,40 @@ public sealed class HotkeySettings
         normalized.Region = NormalizeOne(Region, DefaultRegion, taken);
         normalized.Fullscreen = NormalizeOne(Fullscreen, DefaultFullscreen, taken);
         normalized.Window = NormalizeOne(Window, DefaultWindow, taken);
+
+        foreach (string action in SupportedAdditionalActions)
+        {
+            string raw = Additional is not null && Additional.TryGetValue(action, out string? value)
+                ? value ?? ""
+                : "";
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            if (HotkeyBinding.TryParse(raw, out var b) && !taken.Any(b.ConflictsWith))
+            {
+                normalized.Additional[action] = b.ToString();
+                taken.Add(b);
+            }
+            // Invalid or conflicting extra hotkeys are simply left disabled (never steal others' keys).
+        }
         return normalized;
+    }
+
+    /// <summary>Resolves all enabled bindings (legacy three plus valid Additional entries) without conflicts.</summary>
+    public Dictionary<string, HotkeyBinding> ResolveAll()
+    {
+        var normalized = Normalize();
+        var (region, full, window) = normalized.Resolve();
+        var result = new Dictionary<string, HotkeyBinding>
+        {
+            ["region"] = region,
+            ["fullscreen"] = full,
+            ["window_pick"] = window
+        };
+        foreach ((string action, string text) in normalized.Additional)
+        {
+            if (HotkeyBinding.TryParse(text, out var b) && b.IsValid)
+                result[action] = b;
+        }
+        return result;
     }
 
     private static string NormalizeOne(string text, string fallback, List<HotkeyBinding> taken)

@@ -21,6 +21,19 @@ public sealed class AppSettings
     public const string UploadS3 = "s3";
 
     public int DelaySeconds { get; set; }
+
+    /// <summary>
+    /// Optional sub-second or custom delay in milliseconds. When 0, falls back to DelaySeconds * 1000.
+    /// </summary>
+    public int DelayMilliseconds { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int EffectiveDelayMilliseconds =>
+        Math.Clamp(DelayMilliseconds > 0 ? DelayMilliseconds : DelaySeconds * 1000, 0, 60000);
+
+    /// <summary>Last confirmed region capture in absolute physical screen pixels, formatted as "x,y,w,h".</summary>
+    public string LastCapturedRegion { get; set; } = "";
+
     public string FilenameTemplate { get; set; } = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
 
     /// <summary>Persisted value used for the {counter} token in filename templates (always &gt;= 1).</summary>
@@ -100,8 +113,18 @@ public sealed class AppSettings
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    public static string DataDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PrintSync");
+    private static string? _dataDirectoryOverride;
+
+    /// <summary>Optional base directory override (set from --data-dir before app startup).</summary>
+    public static string? DataDirectoryOverride
+    {
+        get => _dataDirectoryOverride;
+        set => _dataDirectoryOverride = string.IsNullOrWhiteSpace(value) ? null : Path.GetFullPath(value);
+    }
+
+    public static string DataDirectory =>
+        _dataDirectoryOverride ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PrintSync");
 
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
 
@@ -115,7 +138,9 @@ public sealed class AppSettings
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settingsFile));
                 if (loaded is not null)
                 {
-                    if (!DelayChoices.Contains(loaded.DelaySeconds)) loaded.DelaySeconds = 0;
+                    if (loaded.DelaySeconds < 0 || loaded.DelaySeconds > 60) loaded.DelaySeconds = 0;
+                    if (loaded.DelayMilliseconds < 0 || loaded.DelayMilliseconds > 60000) loaded.DelayMilliseconds = 0;
+                    loaded.LastCapturedRegion ??= "";
                     if (string.IsNullOrWhiteSpace(loaded.FilenameTemplate)) loaded.FilenameTemplate = "PrintSync_{yyyy-MM-dd_HH-mm-ss}";
                     if (loaded.FilenameCounter < 1) loaded.FilenameCounter = 1;
                     if (loaded.MaxHistory < 1) loaded.MaxHistory = 100;

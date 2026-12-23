@@ -5,7 +5,7 @@
 
 #define MyAppName "PrintSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.1"
+  #define MyAppVersion "1.2.0"
 #endif
 #define MyAppPublisher "PrintSync"
 #define MyAppExeName "PrintSync.exe"
@@ -65,3 +65,15 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 [CustomMessages]
 english.RunAtStartup=Launch PrintSync when I sign in to Windows
 portuguese.RunAtStartup=Iniciar o PrintSync ao entrar no Windows
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  { Ask any running instance (including one started with an older executable path)
+    to exit gracefully through its IPC pipe before files are replaced. }
+  if FileExists(ExpandConstant('{app}\{#MyAppExeName}')) then
+    Exec(ExpandConstant('{app}\{#MyAppExeName}'), '--exit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;

@@ -8,13 +8,16 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\PrintSync.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <StartupObject>PrintSync.Program</StartupObject>
-    <Version>1.1.1</Version>
-    <AssemblyVersion>1.1.1.0</AssemblyVersion>
-    <FileVersion>1.1.1.0</FileVersion>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
     <Product>PrintSync</Product>
     <Company>PrintSync</Company>
     <Description>Fast local-first screenshot capture, editing, OCR and sharing tool.</Description>
+    <!-- WPF DPI awareness is declared via app.manifest (PerMonitorV2); WinForms is only used for NotifyIcon. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 
   <!-- Release publishing: self-contained single-file for Windows x64; native libs

@@ -105,4 +105,41 @@ public sealed class LocalizationTests
         }
         Assert.True(found > 50, $"Expected to find many Loc keys in XAML, found {found}.");
     }
+
+    [Fact]
+    public void AllCodeBehindLocKeysExistInBothLanguages()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        string? srcDir = null;
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "src", "PrintSync");
+            if (Directory.Exists(candidate)) { srcDir = candidate; break; }
+            dir = dir.Parent;
+        }
+        Assert.NotNull(srcDir);
+
+        var keyPattern = new Regex(
+            @"\b(?:Loc|loc|Localizer\.Instance)\.(?:Get|Format)\(\s*""([A-Za-z0-9_]+)""|\bLoc\[\s*""([A-Za-z0-9_]+)""\s*\]",
+            RegexOptions.Compiled);
+        var en = Localizer.KeysForTests(Localizer.English).ToHashSet();
+        var pt = Localizer.KeysForTests(Localizer.Portuguese).ToHashSet();
+        int found = 0;
+        foreach (string file in Directory.EnumerateFiles(srcDir, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+                continue;
+
+            string text = File.ReadAllText(file);
+            foreach (Match match in keyPattern.Matches(text))
+            {
+                string key = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
+                found++;
+                Assert.True(en.Contains(key), $"Missing EN localization key '{key}' used in {Path.GetFileName(file)}");
+                Assert.True(pt.Contains(key), $"Missing PT localization key '{key}' used in {Path.GetFileName(file)}");
+            }
+        }
+        Assert.True(found > 80, $"Expected to find many Loc.Get/Format keys in C#, found {found}.");
+    }
 }

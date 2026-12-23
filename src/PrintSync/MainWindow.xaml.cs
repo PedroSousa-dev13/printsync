@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,7 +14,10 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
+using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Export;
+using PrintSync.Services.Ipc;
+using PrintSync.Services.Logging;
 using PrintSync.Services.Ocr;
 using PrintSync.Services.Localization;
 using PrintSync.Views;
@@ -32,9 +37,6 @@ public partial class MainWindow : Window
     private const uint VkF = 0x46;
     private const uint VkW = 0x57;
     private const uint VkSnapshot = 0x2C;
-    private const int HotkeyRegionId = 1;
-    private const int HotkeyFullscreenId = 2;
-    private const int HotkeyWindowId = 3;
     private const int HotkeyPrintScreenId = 4;
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -45,7 +47,7 @@ public partial class MainWindow : Window
 
     private HwndSource? _source;
     private IntPtr _hwnd;
-    private readonly AppSettings _settings;
+    private AppSettings _settings;
     private readonly HistoryStore _history;
     private readonly PrintScreenService _printScreen = new();
     private readonly OcrService _ocr = OcrService.CreateDefault();
@@ -53,6 +55,13 @@ public partial class MainWindow : Window
     private readonly List<RecentItem> _allRecent = [];
     private readonly ObservableCollection<RecentItem> _recent = [];
     private readonly TrayIconService _tray;
+
+    private HotkeyManager? _hotkeyManager;
+    private IpcServer? _ipcServer;
+    private System.IO.FileSystemWatcher? _settingsWatcher;
+    private System.Threading.Timer? _reloadDebounceTimer;
+    private DateTime _lastOwnSaveUtc = DateTime.MinValue;
+    private bool _settingsDialogOpen;
 
     private byte[]? _lastPng;
     private long? _currentRecordId;
@@ -104,8 +113,11 @@ public partial class MainWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
+        _hotkeyManager = new HotkeyManager(_hwnd);
         RegisterHotkeys();
         ApplyPrintScreenOnStartup();
+        StartIpcAndWatcher();
+        AppLog.Info($"MainWindow initialized (hwnd={_hwnd}, hotkeys={string.Join(",", _settings.Hotkeys.ResolveAll().Keys)})");
         if (App.StartMinimized)
         {
             Hide();
@@ -156,6 +168,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        DisposeIpcAndWatcher();
         UnregisterHotkeys();
         _tray.Dispose();
         _ocr.Dispose();
@@ -163,24 +176,35 @@ public partial class MainWindow : Window
         base.OnClosed(e);
     }
 
-    private void RegisterHotkeys()
+    private void RegisterHotkeys() => ApplyHotkeys();
+
+    private void ApplyHotkeys()
     {
-        var (region, full, window) = _settings.Hotkeys.Resolve();
-        bool okRegion = RegisterHotKey(_hwnd, HotkeyRegionId, region.NativeModifiers, (uint)region.VirtualKey);
-        bool okFull = RegisterHotKey(_hwnd, HotkeyFullscreenId, full.NativeModifiers, (uint)full.VirtualKey);
-        bool okWindow = RegisterHotKey(_hwnd, HotkeyWindowId, window.NativeModifiers, (uint)window.VirtualKey);
-        if (okRegion && okFull && okWindow) UpdateHotkeyUi();
-        else StatusText.Text = Loc.Get("Status_HotkeysPartial");
+        if (_hotkeyManager is null || _hwnd == IntPtr.Zero) return;
+        var report = _hotkeyManager.Apply(_settings.Hotkeys.ResolveAll());
+        if (report.AllSucceeded)
+        {
+            UpdateHotkeyUi();
+        }
+        else
+        {
+            foreach ((string action, uint error) in report.FailedErrors)
+            {
+                AppLog.Warn($"Global hotkey '{action}' failed to register (Win32 error {error}).");
+            }
+            string failedLabels = string.Join(", ", report.FailedErrors.Keys
+                .Select(a => FormatHotkeyBindingLabel(a)));
+            StatusText.Text = Loc.Format("Status_HotkeysPartialDetail", failedLabels);
+        }
     }
 
-    private void ReRegisterHotkeys()
+    private string FormatHotkeyBindingLabel(string action)
     {
-        if (_hwnd == IntPtr.Zero) return;
-        UnregisterHotKey(_hwnd, HotkeyRegionId);
-        UnregisterHotKey(_hwnd, HotkeyFullscreenId);
-        UnregisterHotKey(_hwnd, HotkeyWindowId);
-        RegisterHotkeys();
+        var all = _settings.Hotkeys.ResolveAll();
+        return all.TryGetValue(action, out var b) ? b.ToString() : action;
     }
+
+    private void ReRegisterHotkeys() => ApplyHotkeys();
 
     /// <summary>Updates the status line and empty-state hint with the active hotkeys.</summary>
     private void UpdateHotkeyUi()
@@ -195,10 +219,8 @@ public partial class MainWindow : Window
 
     private void UnregisterHotkeys()
     {
+        _hotkeyManager?.UnregisterAll();
         if (_hwnd == IntPtr.Zero) return;
-        UnregisterHotKey(_hwnd, HotkeyRegionId);
-        UnregisterHotKey(_hwnd, HotkeyFullscreenId);
-        UnregisterHotKey(_hwnd, HotkeyWindowId);
         if (_printScreenHotkeyRegistered)
         {
             UnregisterHotKey(_hwnd, HotkeyPrintScreenId);
@@ -288,13 +310,23 @@ public partial class MainWindow : Window
         {
             int id = wParam.ToInt32();
             handled = true;
-            if (id == HotkeyRegionId) _ = StartRegionCaptureAsync();
-            else if (id == HotkeyFullscreenId) _ = StartFullscreenCaptureAsync();
-            else if (id == HotkeyWindowId) _ = StartWindowPickAsync();
-            else if (id == HotkeyPrintScreenId) _ = RunPrintScreenActionAsync();
+            if (id == HotkeyPrintScreenId) _ = RunPrintScreenActionAsync();
+            else if (_hotkeyManager is not null && _hotkeyManager.TryGetAction(id, out string action))
+                _ = RunHotkeyActionAsync(action);
         }
         return IntPtr.Zero;
     }
+
+    private Task RunHotkeyActionAsync(string action) => action switch
+    {
+        "region" => StartRegionCaptureAsync(),
+        "fullscreen" => StartFullscreenCaptureAsync(),
+        "window_pick" => StartWindowPickAsync(),
+        HotkeySettings.ActionLastRegion => StartLastRegionCaptureAsync(),
+        HotkeySettings.ActionActiveWindow => StartActiveWindowCaptureAsync(),
+        HotkeySettings.ActionClipboardImage => CaptureClipboardImageAsync(),
+        _ => Task.CompletedTask
+    };
 
     private Task RunPrintScreenActionAsync() => _settings.PrintScreenAction switch
     {
@@ -317,10 +349,141 @@ public partial class MainWindow : Window
 
     public void ExitApp()
     {
+        if (_exiting) return;
         _exiting = true;
+        AppLog.Info("ExitApp requested");
+        DisposeIpcAndWatcher();
         UnregisterHotkeys();
         _tray.Dispose();
         Application.Current.Shutdown();
+    }
+
+    // ----- IPC and settings hot-reload -----
+
+    private void StartIpcAndWatcher()
+    {
+        try
+        {
+            _ipcServer = new IpcServer(InstanceIdentity.PipeName, Dispatcher, HandleIpcRequestAsync);
+            _ipcServer.Start();
+
+            Directory.CreateDirectory(AppSettings.DataDirectory);
+            _reloadDebounceTimer = new System.Threading.Timer(
+                _ => Dispatcher.BeginInvoke(new Action(() => ApplyExternalSettingsReload(force: false))),
+                null,
+                Timeout.Infinite,
+                Timeout.Infinite);
+
+            _settingsWatcher = new System.IO.FileSystemWatcher(AppSettings.DataDirectory, "settings.json")
+            {
+                NotifyFilter = System.IO.NotifyFilters.LastWrite | System.IO.NotifyFilters.FileName | System.IO.NotifyFilters.Size,
+                IncludeSubdirectories = false,
+                EnableRaisingEvents = true
+            };
+            _settingsWatcher.Changed += OnSettingsFileChanged;
+            _settingsWatcher.Created += OnSettingsFileChanged;
+            _settingsWatcher.Renamed += OnSettingsFileChanged;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to start IPC server or settings watcher", ex);
+        }
+    }
+
+    private void OnSettingsFileChanged(object sender, System.IO.FileSystemEventArgs e) =>
+        _reloadDebounceTimer?.Change(500, System.Threading.Timeout.Infinite);
+
+    private void DisposeIpcAndWatcher()
+    {
+        try { _reloadDebounceTimer?.Dispose(); } catch { }
+        _reloadDebounceTimer = null;
+        try { _settingsWatcher?.Dispose(); } catch { }
+        _settingsWatcher = null;
+        try { _ipcServer?.Dispose(); } catch { }
+        _ipcServer = null;
+    }
+
+    private Task<IpcResponse> HandleIpcRequestAsync(IpcRequest request)
+    {
+        switch (request.Cmd)
+        {
+            case "ping":
+                return Task.FromResult(IpcResponse.Success(request.Id, new { version = AppVersion.Current }));
+            case "show":
+                ShowMain();
+                return Task.FromResult(IpcResponse.Success(request.Id, new { shown = true }));
+            case "open_file":
+            {
+                string? path = null;
+                if (request.Args is JsonElement el && el.ValueKind == JsonValueKind.Object &&
+                    el.TryGetProperty("path", out JsonElement p) && p.ValueKind == JsonValueKind.String)
+                    path = p.GetString();
+
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                    return Task.FromResult(IpcResponse.Fail(request.Id, $"File not found: {path}"));
+
+                OpenExternalImage(path);
+                return Task.FromResult(IpcResponse.Success(request.Id, new { opened = true }));
+            }
+            case "exit":
+            {
+                // Respond first, then shut down after a short grace period so the client receives the reply.
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(300).ConfigureAwait(false);
+                    await Dispatcher.InvokeAsync(ExitApp);
+                });
+                return Task.FromResult(IpcResponse.Success(request.Id, new { exiting = true }));
+            }
+            case "reload_settings":
+                ApplyExternalSettingsReload(force: true);
+                return Task.FromResult(IpcResponse.Success(request.Id, new { reloaded = true }));
+            default:
+                return Task.FromResult(IpcResponse.Fail(request.Id, $"Unknown IPC command: {request.Cmd}"));
+        }
+    }
+
+    private void ApplyExternalSettingsReload(bool force)
+    {
+        if (_exiting || _settingsDialogOpen) return;
+        if (!force && (DateTime.UtcNow - _lastOwnSaveUtc) < TimeSpan.FromSeconds(1.5)) return;
+
+        try
+        {
+            if (!File.Exists(AppSettings.SettingsPath)) return;
+            AppSettings loaded = AppSettings.Load();
+            _settings = loaded;
+            Loc.SetLanguagePreference(_settings.Language);
+            _history.MaxItems = _settings.MaxHistory;
+            _history.Trim();
+            LoadRecent();
+            ReRegisterHotkeys();
+            UpdateDelayUi();
+            UpdateUploadButton();
+            AppLog.Info("Settings hot-reloaded from settings.json");
+            StatusText.Text = Loc.Get("Status_SettingsReloaded");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to hot-reload settings.json", ex);
+        }
+    }
+
+    public IReadOnlyList<string> BuildHotkeyDiagnosticLines()
+    {
+        var desired = _settings.Hotkeys.ResolveAll();
+        var report = _hotkeyManager?.LastReport;
+        var lines = new List<string>();
+        foreach ((string action, HotkeyBinding binding) in desired)
+        {
+            string status = report is null
+                ? "unknown"
+                : report.FailedErrors.TryGetValue(action, out uint err)
+                    ? $"FAILED (Win32 error {err})"
+                    : "registered";
+            lines.Add($"{action}: {binding} [{status}]");
+        }
+        return lines;
     }
 
     private void SetDelay(int seconds)
@@ -341,11 +504,13 @@ public partial class MainWindow : Window
     {
         try
         {
+            _lastOwnSaveUtc = DateTime.UtcNow;
             _settings.Save();
         }
         catch (Exception ex)
         {
             StatusText.Text = Loc.Format("Status_SaveSettingsError", ex.Message);
+            AppLog.Error("Failed to save settings", ex);
         }
     }
 
@@ -367,7 +532,10 @@ public partial class MainWindow : Window
         {
             dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
-        bool confirmed = dialog.ShowDialog() == true;
+        bool confirmed;
+        _settingsDialogOpen = true;
+        try { confirmed = dialog.ShowDialog() == true; }
+        finally { _settingsDialogOpen = false; }
         Loc.SetLanguagePreference(_settings.Language);
 
         if (confirmed)
@@ -395,6 +563,18 @@ public partial class MainWindow : Window
             _history.MaxItems = _settings.MaxHistory;
             _history.Trim();
             LoadRecent();
+
+            if (_hotkeyManager is { LastReport.AllSucceeded: false } mgr)
+            {
+                string details = string.Join(", ", mgr.LastReport.FailedErrors.Select(kv =>
+                    $"{FormatHotkeyBindingLabel(kv.Key)} (Win32 {kv.Value})"));
+                MessageBox.Show(
+                    this,
+                    Loc.Format("Hotkeys_ConflictBody", details),
+                    Loc.Get("Hotkeys_ConflictTitle"),
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
         }
 
         UpdateDelayUi();
@@ -507,8 +687,14 @@ public partial class MainWindow : Window
 
     // ----- Capture flows -----
 
-    private Task RunDelayAsync() =>
-        _settings.DelaySeconds > 0 ? CountdownWindow.RunAsync(_settings.DelaySeconds) : Task.CompletedTask;
+    private Task RunDelayAsync()
+    {
+        int ms = _settings.EffectiveDelayMilliseconds;
+        if (ms <= 0) return Task.CompletedTask;
+        return ms >= 1000 && ms % 1000 == 0
+            ? CountdownWindow.RunAsync(ms / 1000)
+            : Task.Delay(ms);
+    }
 
     private async Task StartRegionCaptureAsync()
     {
@@ -526,6 +712,12 @@ public partial class MainWindow : Window
             if (ok == true && overlay.SelectedPixelRect is Int32Rect pxRect)
             {
                 using Bitmap cropped = ScreenCapture.Crop(screen, pxRect);
+                _settings.LastCapturedRegion = PixelRegionHelper.Format(
+                    WindowCapture.VirtualScreenX + pxRect.X,
+                    WindowCapture.VirtualScreenY + pxRect.Y,
+                    pxRect.Width,
+                    pxRect.Height);
+                SaveSettings();
                 SetCapture(cropped, Loc.Get("Mode_Region"), "");
             }
             ShowMain();
@@ -621,6 +813,140 @@ public partial class MainWindow : Window
         {
             _busy = false;
         }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    private async Task StartLastRegionCaptureAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var virtualBounds = new Drawing.Rectangle(
+                WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY,
+                WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+            if (!PixelRegionHelper.TryParse(_settings.LastCapturedRegion, out Drawing.Rectangle region) ||
+                PixelRegionHelper.Intersect(region, virtualBounds) is not Drawing.Rectangle clipped)
+            {
+                StatusText.Text = Loc.Get("Status_NoLastRegion");
+                ShowMain();
+                return;
+            }
+
+            if (IsVisible) Hide();
+            await Task.Delay(100);
+            using Bitmap bmp = ScreenCapture.CaptureRegion(clipped.X, clipped.Y, clipped.Width, clipped.Height);
+            SetCapture(bmp, Loc.Get("Mode_Region"), "");
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Last-region capture failed", ex);
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StartActiveWindowCaptureAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (IsVisible) Hide();
+            await RunDelayAsync();
+            await Task.Delay(120);
+
+            WindowInfo? window = hwnd != IntPtr.Zero
+                ? WindowCapture.GetWindows().FirstOrDefault(w => w.Handle == hwnd)
+                : null;
+            if (window is null)
+            {
+                StatusText.Text = Loc.Get("Status_NoActiveWindow");
+                ShowMain();
+                return;
+            }
+
+            using Bitmap bmp = WindowCapture.Capture(window);
+            SetCapture(bmp, Loc.Get("Mode_Window"), window.Title);
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Active-window capture failed", ex);
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CaptureClipboardImageAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            byte[]? png = await TryReadClipboardImagePngAsync();
+            if (png is null)
+            {
+                StatusText.Text = Loc.Get("Status_ClipboardNoImage");
+                ShowMain();
+                return;
+            }
+
+            using var ms = new MemoryStream(png, writable: false);
+            using Bitmap bmp = new Bitmap(ms);
+            SetCapture(bmp, Loc.Get("Mode_Clipboard"), "");
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Clipboard image capture failed", ex);
+            StatusText.Text = Loc.Format("Status_ClipboardFailed", ex.Message);
+            ShowMain();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static async Task<byte[]?> TryReadClipboardImagePngAsync()
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                if (System.Windows.Clipboard.ContainsImage())
+                {
+                    BitmapSource? source = System.Windows.Clipboard.GetImage();
+                    if (source is not null) return ScreenCapture.ToPng(source);
+                }
+                if (System.Windows.Clipboard.ContainsData("PNG") &&
+                    System.Windows.Clipboard.GetData("PNG") is Stream stream)
+                {
+                    using var ms = new MemoryStream();
+                    await stream.CopyToAsync(ms);
+                    return ms.ToArray();
+                }
+                return null;
+            }
+            catch (Exception ex) when (ex is ExternalException)
+            {
+                await Task.Delay(60);
+            }
+        }
+        return null;
     }
 
     // ----- Preview, clipboard, save -----

@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0) and v1.1.1 fixes. Current features:
+All planned milestones M1 through M7 are implemented (v1.0.0), plus M8–M9 enhancements (v1.1.0), v1.1.1 fixes and M10 foundations (v1.2.0). Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -48,6 +48,13 @@ Example MCP configuration entry:
   - **Installer** (Inno Setup, `installer/PrintSync.iss`) with English / pt-PT wizard, desktop/start-menu shortcuts, optional startup entry, and "Open with PrintSync" association for PNG/JPG/WebP (`PrintSync.exe <image>` opens it in the app).
   - **CI/CD**: GitLab CI (`.gitlab-ci.yml`) and GitHub Actions (`.github/workflows/ci.yml`, `release.yml`) for build, test, portable zip and tagged releases.
   - Editor, text prompt and capture overlays are fully localized in **English** and **Português (pt-PT)**.
+
+- **Foundations (M10 / v1.2.0):**
+  - **Single-instance & IPC:** a per-profile named Mutex plus user-restricted Named Pipe server (`PipeOptions.CurrentUserOnly`, length-prefixed JSON frames up to 64 MB) prevents multiple tray instances. Launching `PrintSync.exe` again forwards `show` (or `open_file` for a file path) to the running instance; `--minimized` exits quietly. Control commands: `PrintSync.exe --exit` (gracefully shuts down the running instance — also called by the Inno Setup installer before upgrading) and `PrintSync.exe --reload` (reloads `settings.json`). `--data-dir <path>` isolates settings, library, logs, Mutex and pipe for portable/testing use.
+  - **Live settings hot-reload:** editing `settings.json` on disk reloads settings and re-registers hotkeys automatically (debounced, ignored while the Settings dialog is open).
+  - **Diagnostics & logs:** daily rolling logs in `%LocalAppData%\PrintSync\logs` (14-day retention, live-readable while open, automatic redaction of Bearer tokens and secret/token/password assignments), global UI/unhandled exception hooks with a details dialog (Copy details / Open logs folder), a built-in Log Viewer with text filter and auto-refresh, and a one-click **Copy diagnostics report** button in Settings.
+  - **Hotkeys v2:** press-to-capture hotkey boxes (no typing; handles Alt chords delivered via `Key.System`, Esc to revert, Backspace/Delete to clear, supports Enter, arrows, Home/End, PageUp/PageDown, Insert/Delete, Minus/Equals), three additional optional hotkeys (**Last region**, **Active window**, **Clipboard image**), per-action external-conflict reporting (e.g. Win32 error `1409` when Greenshot holds `Alt+PrintScreen` without blocking other shortcuts), and a **Greenshot preset** button (`Ctrl+PrintScreen`, `Alt+Ctrl+Enter`, `Alt+PrintScreen`, `Shift+PrintScreen`). Startup hotkey failures are surfaced in the status line and logs.
+  - **Tabbed Settings & Per-Monitor DPI:** Settings organized into six tabs (General, Capture, Hotkeys, Library, Recipes, Export) with a fixed Save/Cancel footer; custom capture delay in milliseconds (`DelayMilliseconds`); explicit `PerMonitorV2` DPI and `longPathAware` manifest; Onboarding opens inline over Settings without closing it or altering `DialogResult`.
 
 ## Requirements
 
@@ -92,6 +99,7 @@ To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 ins
 - **M8 — Configurable global hotkeys:** done — user-defined capture shortcuts (region / full screen / window) with parsing, conflict detection, live validation, persisted in `settings.json`, reflected across the main window, onboarding and status line
 - **M9 — Editor power tools:** done — redo stack (Ctrl+Y) and translucent highlight annotation tool, EN/pt-PT localized
 - **v1.1.1 — Hotfix release:** done — real `{counter}` (and `{counter:000}`) filename tokens persisted after actual saves (cancelled dialogs never consume numbers), CLI `--out` respects target format and refuses overwriting without `--force`, history size limit applies immediately on saving Settings, Recent library search matches window title, mode, filename and date as well as OCR text, atomic `settings.json` writes, Editor asks before discarding unsaved edits on Cancel/Esc, modifier-less `PrintScreen` and `F1`–`F12` allowed in hotkeys, release script reads version from `.csproj` and finds Inno Setup installed per-user (`%LOCALAPPDATA%\Programs\Inno Setup 6`), and fixed invalid `RestartApplications` value in `installer/PrintSync.iss` so Inno Setup 6 compiles the installer end-to-end.
+- **M10 — Foundations (v1.2.0):** done — daily redacted file logging + Log Viewer + Copy diagnostics + global exception dialog, single-instance Mutex + Named Pipe IPC (`--exit`, `--reload`, `open_file`/`show` forwarding, `--data-dir` isolation), live `settings.json` hot-reload, Inno Setup graceful `--exit` pre-install hook, `PerMonitorV2` manifest, tabbed Settings window, press-to-capture Hotkeys v2 with Last Region / Active Window / Clipboard Image shortcuts, Greenshot preset and external-conflict reporting.
 
 ## Third-party libraries
 

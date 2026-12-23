@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
+using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
 
@@ -14,6 +15,7 @@ namespace PrintSync.Views;
 public partial class SettingsWindow : Window
 {
     public int DelaySeconds { get; private set; }
+    public int DelayMilliseconds { get; private set; }
     public string FilenameTemplate { get; private set; } = "";
     public bool UsePrintScreenKey { get; private set; }
     public string PrintScreenAction { get; private set; } = AppSettings.PrintScreenRegion;
@@ -38,6 +40,7 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         DelaySeconds = settings.DelaySeconds;
+        DelayMilliseconds = settings.DelayMilliseconds;
         FilenameTemplate = settings.FilenameTemplate;
         UsePrintScreenKey = settings.UsePrintScreenKey;
         PrintScreenAction = AppSettings.NormalizePrintScreenAction(settings.PrintScreenAction);
@@ -55,6 +58,9 @@ public partial class SettingsWindow : Window
         HotkeyRegionBox.Text = Hotkeys.Region;
         HotkeyFullscreenBox.Text = Hotkeys.Fullscreen;
         HotkeyWindowBox.Text = Hotkeys.Window;
+        HotkeyLastRegionBox.Text = Hotkeys.Additional.TryGetValue(HotkeySettings.ActionLastRegion, out string? hkLast) ? hkLast : "";
+        HotkeyActiveWindowBox.Text = Hotkeys.Additional.TryGetValue(HotkeySettings.ActionActiveWindow, out string? hkActive) ? hkActive : "";
+        HotkeyClipboardBox.Text = Hotkeys.Additional.TryGetValue(HotkeySettings.ActionClipboardImage, out string? hkClip) ? hkClip : "";
 
         (UiLanguage switch
         {
@@ -73,7 +79,9 @@ public partial class SettingsWindow : Window
 
         var target = settings.DelaySeconds switch
         {
+            1 => Delay1,
             2 => Delay2,
+            3 => Delay3,
             5 => Delay5,
             10 => Delay10,
             _ => Delay0
@@ -130,41 +138,90 @@ public partial class SettingsWindow : Window
         HotkeyRegionBox.TextChanged += (_, _) => UpdateHotkeyWarning();
         HotkeyFullscreenBox.TextChanged += (_, _) => UpdateHotkeyWarning();
         HotkeyWindowBox.TextChanged += (_, _) => UpdateHotkeyWarning();
+        HotkeyLastRegionBox.TextChanged += (_, _) => UpdateHotkeyWarning();
+        HotkeyActiveWindowBox.TextChanged += (_, _) => UpdateHotkeyWarning();
+        HotkeyClipboardBox.TextChanged += (_, _) => UpdateHotkeyWarning();
         UpdateHotkeyWarning();
 
         Closed += (_, _) => Localizer.Instance.SetLanguagePreference(_originalLanguage);
-        MouseLeftButtonDown += (_, e) =>
-        {
-            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
-        };
-        Loaded += (_, _) =>
-        {
-            TemplateBox.Focus();
-            TemplateBox.CaretIndex = TemplateBox.Text.Length;
-        };
     }
 
     private string _originalLanguage { get; }
 
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            try { DragMove(); } catch { }
+        }
+    }
+
     private void UpdateHotkeyWarning()
     {
         if (HotkeyWarningText is null) return;
-        var entered = new[]
+        var required = new[]
         {
             HotkeyRegionBox.Text.Trim(),
             HotkeyFullscreenBox.Text.Trim(),
             HotkeyWindowBox.Text.Trim()
         };
+        var optional = new[]
+        {
+            HotkeyLastRegionBox.Text.Trim(),
+            HotkeyActiveWindowBox.Text.Trim(),
+            HotkeyClipboardBox.Text.Trim()
+        };
+
         var parsed = new List<HotkeyBinding>();
         bool invalid = false;
-        foreach (string s in entered)
+        foreach (string s in required)
         {
+            if (!HotkeyBinding.TryParse(s, out var b)) { invalid = true; continue; }
+            if (parsed.Any(b.ConflictsWith)) { invalid = true; continue; }
+            parsed.Add(b);
+        }
+        foreach (string s in optional)
+        {
+            if (string.IsNullOrWhiteSpace(s)) continue; // optional hotkeys can be disabled
             if (!HotkeyBinding.TryParse(s, out var b)) { invalid = true; continue; }
             if (parsed.Any(b.ConflictsWith)) { invalid = true; continue; }
             parsed.Add(b);
         }
         HotkeyWarningText.Visibility = invalid ? Visibility.Visible : Visibility.Collapsed;
         HotkeyWarningText.Text = Localizer.Instance.Get("Settings_HotkeyInvalid");
+    }
+
+    private void HotkeyGreenshotPreset_Click(object sender, RoutedEventArgs e)
+    {
+        HotkeyRegionBox.Text = "Ctrl+PrintScreen";
+        HotkeyFullscreenBox.Text = "Alt+Ctrl+Enter";
+        HotkeyWindowBox.Text = "Alt+PrintScreen";
+        HotkeyLastRegionBox.Text = "Shift+PrintScreen";
+        UpdateHotkeyWarning();
+    }
+
+    private void ViewLogs_Click(object sender, RoutedEventArgs e)
+    {
+        var viewer = new LogViewerWindow();
+        if (IsVisible) viewer.Owner = this;
+        viewer.Show();
+    }
+
+    private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var hotLines = (Application.Current?.MainWindow as MainWindow)?.BuildHotkeyDiagnosticLines()
+                           ?? new List<string>();
+            var snapshot = DiagnosticsReport.CollectCurrent(AppSettings.Load(), hotLines);
+            string report = DiagnosticsReport.Build(snapshot);
+            Clipboard.SetText(report);
+            DiagnosticsStatusText.Text = Localizer.Instance.Get("Settings_DiagnosticsCopied");
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsStatusText.Text = ex.Message;
+        }
     }
 
     private void PreviewLanguage(string preference)
@@ -211,15 +268,38 @@ public partial class SettingsWindow : Window
 
     private void Onboarding_Click(object sender, RoutedEventArgs e)
     {
-        // Close without saving: a previewed language change or the unpopulated Recipes
-        // property must not be written back over the user's settings.
-        ShowOnboardingRequested = true;
-        Close();
+        // Open onboarding directly over Settings without touching DialogResult or closing
+        // this window, so Recipes and unsaved edits in Settings are never lost.
+        var currentHotkeys = new HotkeySettings
+        {
+            Region = HotkeyRegionBox.Text.Trim(),
+            Fullscreen = HotkeyFullscreenBox.Text.Trim(),
+            Window = HotkeyWindowBox.Text.Trim()
+        }.Normalize();
+
+        var onboarding = new OnboardingWindow(UiLanguage, PrintScreenToggle.IsChecked == true, currentHotkeys)
+        {
+            Owner = this
+        };
+        if (onboarding.ShowDialog() != true) return;
+
+        UiLanguage = onboarding.SelectedLanguage;
+        Localizer.Instance.SetLanguagePreference(UiLanguage);
+        LangSystem.IsChecked = UiLanguage == Localizer.SystemPreference;
+        LangEn.IsChecked = UiLanguage == Localizer.English;
+        LangPt.IsChecked = UiLanguage == Localizer.Portuguese;
+        PrintScreenToggle.IsChecked = onboarding.UsePrintScreen;
+        ShowOnboardingRequested = false;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        DelaySeconds = Delay2.IsChecked == true ? 2 : Delay5.IsChecked == true ? 5 : Delay10.IsChecked == true ? 10 : 0;
+        DelaySeconds = Delay1.IsChecked == true ? 1
+            : Delay2.IsChecked == true ? 2
+            : Delay3.IsChecked == true ? 3
+            : Delay5.IsChecked == true ? 5
+            : Delay10.IsChecked == true ? 10 : 0;
+        DelayMilliseconds = 0; // preset buttons select whole seconds
         string template = TemplateBox.Text.Trim();
         FilenameTemplate = string.IsNullOrWhiteSpace(template) ? "PrintSync_{yyyy-MM-dd_HH-mm-ss}" : template;
         UsePrintScreenKey = PrintScreenToggle.IsChecked == true;
@@ -257,7 +337,13 @@ public partial class SettingsWindow : Window
         {
             Region = HotkeyRegionBox.Text.Trim(),
             Fullscreen = HotkeyFullscreenBox.Text.Trim(),
-            Window = HotkeyWindowBox.Text.Trim()
+            Window = HotkeyWindowBox.Text.Trim(),
+            Additional = new Dictionary<string, string>
+            {
+                [HotkeySettings.ActionLastRegion] = HotkeyLastRegionBox.Text.Trim(),
+                [HotkeySettings.ActionActiveWindow] = HotkeyActiveWindowBox.Text.Trim(),
+                [HotkeySettings.ActionClipboardImage] = HotkeyClipboardBox.Text.Trim()
+            }
         }.Normalize();
 
         DialogResult = true;
@@ -267,6 +353,7 @@ public partial class SettingsWindow : Window
     public void ApplyTo(AppSettings settings)
     {
         settings.DelaySeconds = DelaySeconds;
+        settings.DelayMilliseconds = DelayMilliseconds;
         settings.FilenameTemplate = FilenameTemplate;
         settings.UsePrintScreenKey = UsePrintScreenKey;
         settings.PrintScreenAction = PrintScreenAction;

@@ -2,13 +2,16 @@ using System.IO;
 
 namespace PrintSync.Services.Cli;
 
-public enum CliMode { RunApp, Capture, Ocr, Mcp }
+public enum CliMode { RunApp, Capture, Ocr, Mcp, ExitApp, ReloadConfig }
 
 /// <summary>Parsed command-line request for CLI/MCP automation mode.</summary>
 public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? OutputPath, int DelaySeconds, string? InputImage, bool CopyToClipboard, bool StartMinimized = false, string? OpenFile = null)
 {
     /// <summary>Allows overwriting an existing --out file. Without this flag existing files are never overwritten.</summary>
     public bool Force { get; init; }
+
+    /// <summary>Optional isolated data directory (--data-dir): separates settings, library, logs, mutex and IPC pipe.</summary>
+    public string? DataDirectoryOverride { get; init; }
 
     public static CliOptions Parse(string[] args)
     {
@@ -21,6 +24,9 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
         bool copy = false;
         bool minimized = false;
         bool force = false;
+        bool exit = false;
+        bool reload = false;
+        string? dataDir = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -51,6 +57,15 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
                 case "--minimized":
                     minimized = true;
                     break;
+                case "--exit":
+                    exit = true;
+                    break;
+                case "--reload":
+                    reload = true;
+                    break;
+                case "--data-dir":
+                    if (i + 1 < args.Length) dataDir = args[++i];
+                    break;
                 default:
                     // Positional file path (from "Open with PrintSync" shell association).
                     if (!a.StartsWith("--", StringComparison.Ordinal) && openFile is null && File.Exists(a))
@@ -59,13 +74,32 @@ public sealed record CliOptions(CliMode Mode, string CaptureTarget, string? Outp
             }
         }
 
-        if (mcp) return new CliOptions(CliMode.Mcp, "", null, 0, null, false) { Force = force };
-        if (ocrPath is not null) return new CliOptions(CliMode.Ocr, "", outPath, delay, ocrPath, copy) { Force = force };
-        if (capture is not null)
+        CliMode mode = mcp ? CliMode.Mcp
+            : exit ? CliMode.ExitApp
+            : reload ? CliMode.ReloadConfig
+            : ocrPath is not null ? CliMode.Ocr
+            : capture is not null ? CliMode.Capture
+            : CliMode.RunApp;
+
+        string target = string.Empty;
+        if (mode == CliMode.Capture)
         {
-            string target = capture is "window" or "window-foreground" ? "window" : "screen";
-            return new CliOptions(CliMode.Capture, target, outPath, delay, null, copy) { Force = force };
+            target = capture is "window" or "window-foreground" ? "window" : "screen";
         }
-        return new CliOptions(CliMode.RunApp, "", null, 0, null, false, minimized, openFile) { Force = force };
+
+        var result = new CliOptions(
+            mode,
+            target,
+            (mode == CliMode.Ocr || mode == CliMode.Capture) ? outPath : null,
+            mode == CliMode.Ocr || mode == CliMode.Capture ? delay : 0,
+            mode == CliMode.Ocr ? ocrPath : null,
+            mode == CliMode.Ocr || mode == CliMode.Capture ? copy : false,
+            mode == CliMode.RunApp && minimized,
+            mode == CliMode.RunApp ? openFile : null)
+        {
+            Force = force,
+            DataDirectoryOverride = dataDir
+        };
+        return result;
     }
 }
