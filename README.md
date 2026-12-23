@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones M1 through M7 are implemented (v1.0.0). Current features:
+All planned milestones M1 through M7 are implemented (v1.0.0), plus configurable global hotkeys (M8). Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -15,7 +15,7 @@ All planned milestones M1 through M7 are implemented (v1.0.0). Current features:
 - Preview, copy image to clipboard, save as PNG (configurable filename template)
 - Recent-captures library: every capture is auto-saved to `%LocalAppData%\PrintSync\Library` and indexed in SQLite (newest 100 kept, oldest removed first)
 - System tray icon: closing the window hides to tray; right-click for capture modes, delay, settings, show and explicit Exit
-- Global hotkeys: `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker)
+- Global hotkeys (configurable in Settings): `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker) — supports Ctrl/Shift/Alt/Win with a letter, digit, F1–F12, Space, Tab, Esc or PrintScreen; invalid or duplicate combinations fall back to defaults
 - Optional Print Screen takeover (Settings → Print Screen key, off by default): pauses Windows' "Print screen opens Snipping Tool" shortcut and maps Print Screen to Region (default), Full screen or Window capture. Turning the option off restores the previous Windows setting.
 - Editor & privacy (Edit button on a capture): non-destructive annotations (arrow, rectangle, ellipse, line, text with colour swatches), crop, and privacy redaction with blur, pixelate and blackout; undo (Ctrl+Z); edited captures are auto-saved to the library and all exported PNGs have ancillary metadata chunks stripped (text, EXIF, timestamps, colour profiles).
 - OCR (Copy text button on a capture): 100% local text extraction with bundled PP-OCRv5 Latin models via RapidOCR/ONNX (Portuguese and other Latin-script languages), tuned for low latency (capped ONNX threads + parallel line recognition), with the built-in Windows OCR as automatic fallback. Recognised text is copied to the clipboard and saved with the capture so the Recent sidebar can be searched by text (case-insensitive, accent-tolerant).
@@ -87,6 +87,7 @@ To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 ins
 - **M5 — Branding & UX:** done — polished dark theme and dark context menus, custom icon, first-run onboarding guide, live i18n (English / pt-PT / automatic), language & library settings
 - **M6 — Advanced:** done — scrolling window capture with overlap stitching, native animated GIF region recording (GIF89a/LZW), capture recipes, CLI (`--capture` / `--ocr`) and MCP stdio server (`--mcp`)
 - **M7 — Distribution & polish (v1.0.0):** done — run-at-Windows-startup setting, self-contained single-file `win-x64` publish, Inno Setup installer, GitLab CI + GitHub Actions CI/Release, full EN/pt-PT localization including editor and overlays
+- **M8 — Configurable global hotkeys:** done — user-defined capture shortcuts (region / full screen / window) with parsing, conflict detection, live validation, persisted in `settings.json`, reflected across the main window, onboarding and status line
 
 ## Third-party libraries
 

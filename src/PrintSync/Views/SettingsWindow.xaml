@@ -31,6 +31,36 @@
             </StackPanel>
             <TextBlock Text="{local:Loc Settings_DelayHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"/>
 
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,20,0,0"/>
+
+            <TextBlock Text="{local:Loc Settings_Hotkeys}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,10"/>
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="170"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{local:Loc Settings_HotkeyRegion}" Foreground="{StaticResource Text}" FontSize="12.5" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyRegionBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
+            </Grid>
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="170"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{local:Loc Settings_HotkeyFullscreen}" Foreground="{StaticResource Text}" FontSize="12.5" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyFullscreenBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
+            </Grid>
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="170"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{local:Loc Settings_HotkeyWindow}" Foreground="{StaticResource Text}" FontSize="12.5" VerticalAlignment="Center"/>
+                <TextBox x:Name="HotkeyWindowBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
+            </Grid>
+            <TextBlock x:Name="HotkeyWarningText" Foreground="#E8A06A" FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <TextBlock Text="{local:Loc Settings_HotkeyHint}" Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
             <TextBlock Text="{local:Loc Settings_FilenameTemplate}" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,20,0,8"/>
             <TextBox x:Name="TemplateBox"/>
             <TextBlock Foreground="{StaticResource Dim}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"

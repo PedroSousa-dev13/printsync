@@ -1,4 +1,5 @@
 using System.Windows;
+using PrintSync.Services;
 using PrintSync.Services.Localization;
 
 namespace PrintSync.Views;
@@ -9,7 +10,7 @@ public partial class OnboardingWindow : Window
     public string SelectedLanguage { get; private set; }
     public bool UsePrintScreen { get; private set; }
 
-    public OnboardingWindow(string languagePreference, bool usePrintScreen)
+    public OnboardingWindow(string languagePreference, bool usePrintScreen, HotkeySettings? hotkeys = null)
     {
         SelectedLanguage = Localizer.NormalizePreference(languagePreference);
         UsePrintScreen = usePrintScreen;
@@ -19,6 +20,11 @@ public partial class OnboardingWindow : Window
         LangEn.IsChecked = SelectedLanguage == Localizer.English;
         LangPt.IsChecked = SelectedLanguage == Localizer.Portuguese;
         PrintScreenCheck.IsChecked = usePrintScreen;
+
+        var (region, full, window) = (hotkeys ?? new HotkeySettings()).Resolve();
+        RegionHotkeyText.Text = region.ToString();
+        FullHotkeyText.Text = full.ToString();
+        WindowHotkeyText.Text = window.ToString();
     }
 
     private void Language_Checked(object sender, RoutedEventArgs e)

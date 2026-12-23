@@ -53,6 +53,9 @@ public sealed class AppSettings
     /// <summary>User-defined capture recipes (mode + delay + post-capture action).</summary>
     public List<Capture.CaptureRecipe> Recipes { get; set; } = [];
 
+    /// <summary>Configurable global hotkeys for region / full screen / window capture.</summary>
+    public HotkeySettings Hotkeys { get; set; } = new();
+
     /// <summary>Duration in seconds for animated GIF screen recordings (3, 5 or 8).</summary>
     public int GifDurationSeconds { get; set; } = 5;
 
@@ -112,6 +115,7 @@ public sealed class AppSettings
                     if (loaded.MaxHistory > 1000) loaded.MaxHistory = 1000;
                     loaded.Language = Localization.Localizer.NormalizePreference(loaded.Language);
                     loaded.Recipes = Capture.CaptureRecipe.NormalizeList(loaded.Recipes);
+                    loaded.Hotkeys = (loaded.Hotkeys ?? new HotkeySettings()).Normalize();
                     if (!Capture.GifRecorder.DurationChoices.Contains(loaded.GifDurationSeconds)) loaded.GifDurationSeconds = 5;
                     loaded.PrintScreenAction = NormalizePrintScreenAction(loaded.PrintScreenAction);
                     loaded.ExportFormat = NormalizeExportFormat(loaded.ExportFormat);

@@ -172,19 +172,19 @@
                     <Button x:Name="RegionButton" Style="{StaticResource PrimaryAction}" Click="RegionCapture_Click" Margin="0,4,0,4">
                         <StackPanel>
                             <TextBlock Text="{local:Loc Action_Region}" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Ctrl + Shift + S" FontSize="11" Opacity="0.65" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="RegionHotkeyHint" Text="Ctrl+Shift+S" FontSize="11" Opacity="0.65" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="FullscreenButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="FullscreenCapture_Click">
                         <StackPanel>
                             <TextBlock Text="{local:Loc Action_Fullscreen}" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Ctrl + Shift + F" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="FullscreenHotkeyHint" Text="Ctrl+Shift+F" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="WindowButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="WindowCapture_Click">
                         <StackPanel>
                             <TextBlock Text="{local:Loc Action_Window}" FontFamily="Segoe UI Semibold" FontSize="14" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Ctrl + Shift + W" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="WindowHotkeyHint" Text="Ctrl+Shift+W" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="DelayButton" Style="{StaticResource GhostAction}" Margin="10,4,0,4" Click="Delay_Click"
@@ -214,7 +214,7 @@
                                         <TextBlock Text="＋" FontSize="20" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Text="{local:Loc Empty_Title}" Foreground="{StaticResource Muted}" FontSize="14" HorizontalAlignment="Center" Margin="0,12,0,0"/>
-                                    <TextBlock Text="{local:Loc Empty_Subtitle}" Foreground="{StaticResource Dim}" FontSize="12" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="EmptySubtitle" Text="{local:Loc Empty_Subtitle}" Foreground="{StaticResource Dim}" FontSize="12" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Grid>
                         </Border>

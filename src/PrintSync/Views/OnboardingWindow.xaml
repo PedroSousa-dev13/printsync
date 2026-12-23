@@ -27,15 +27,15 @@
             <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="16,12">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Right" Text="Ctrl + Shift + S" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
+                        <TextBlock x:Name="RegionHotkeyText" DockPanel.Dock="Right" Text="Ctrl+Shift+S" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
                         <TextBlock Text="{local:Loc Onb_RegionHint}" FontSize="13"/>
                     </DockPanel>
                     <DockPanel Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Right" Text="Ctrl + Shift + F" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
+                        <TextBlock x:Name="FullHotkeyText" DockPanel.Dock="Right" Text="Ctrl+Shift+F" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
                         <TextBlock Text="{local:Loc Onb_FullHint}" FontSize="13"/>
                     </DockPanel>
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="Ctrl + Shift + W" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
+                        <TextBlock x:Name="WindowHotkeyText" DockPanel.Dock="Right" Text="Ctrl+Shift+W" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="12.5"/>
                         <TextBlock Text="{local:Loc Onb_WindowHint}" FontSize="13"/>
                     </DockPanel>
                 </StackPanel>

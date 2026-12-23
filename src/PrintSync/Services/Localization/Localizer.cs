@@ -113,7 +113,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Delay_Seconds"] = "{0} s",
         ["Delay_SecondsFull"] = "{0} seconds",
         ["Empty_Title"] = "No capture yet",
-        ["Empty_Subtitle"] = "Press Ctrl+Shift+S or pick a capture mode above.",
+        ["Empty_Subtitle"] = "Press {0} or pick a capture mode above.",
         ["Action_Upload"] = "Upload",
         ["Tooltip_Upload"] = "Upload the capture using the destination configured in Settings",
         ["Action_CopyText"] = "Copy text",
@@ -123,7 +123,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Action_CopyImage"] = "Copy image",
         ["Status_ReadyLibrary"] = "Ready · captures are saved to your local library",
         ["Status_BarFooter"] = "Local-first · offline OCR",
-        ["Status_HotkeysOk"] = "Ready · Ctrl+Shift+S region · Ctrl+Shift+F full screen · Ctrl+Shift+W window",
+        ["Status_HotkeysOk"] = "Ready · {0} region · {1} full screen · {2} window",
         ["Status_HotkeysPartial"] = "Ready · some hotkeys are already in use by another app (use the buttons)",
         ["Error_RestorePrintScreen"] = "Could not restore the Windows Print Screen setting. PrintSync will retry on the next start.",
         ["Error_ChangePrintScreen"] = "Could not change the Windows Print Screen setting.",
@@ -273,7 +273,15 @@ public sealed class Localizer : INotifyPropertyChanged
         ["TextPrompt_Title"] = "Add text",
         ["TextPrompt_Subtitle"] = "The text is placed where you clicked on the image.",
         ["Overlay_RegionHint"] = "Drag to capture  ·  Esc to cancel",
-        ["Overlay_WindowHint"] = "Click a window to capture  ·  Esc to cancel"
+        ["Overlay_WindowHint"] = "Click a window to capture  ·  Esc to cancel",
+
+        // M8: configurable global hotkeys
+        ["Settings_Hotkeys"] = "GLOBAL HOTKEYS",
+        ["Settings_HotkeyRegion"] = "Capture region",
+        ["Settings_HotkeyFullscreen"] = "Full screen",
+        ["Settings_HotkeyWindow"] = "Capture window",
+        ["Settings_HotkeyHint"] = "Use modifiers Ctrl, Shift, Alt or Win with a letter, digit, F1–F12, Space, Tab, Esc or PrintScreen (e.g. Ctrl+Alt+S). Duplicate or invalid combinations fall back to defaults.",
+        ["Settings_HotkeyInvalid"] = "Some hotkeys are invalid or duplicated and will fall back to defaults."
     };
 
     internal static readonly Dictionary<string, string> PortugueseStrings = new(StringComparer.Ordinal)
@@ -302,7 +310,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Delay_Seconds"] = "{0} s",
         ["Delay_SecondsFull"] = "{0} segundos",
         ["Empty_Title"] = "Ainda sem capturas",
-        ["Empty_Subtitle"] = "Prima Ctrl+Shift+S ou escolha um modo de captura acima.",
+        ["Empty_Subtitle"] = "Prima {0} ou escolha um modo de captura acima.",
         ["Action_Upload"] = "Enviar",
         ["Tooltip_Upload"] = "Enviar a captura para o destino configurado nas Definições",
         ["Action_CopyText"] = "Copiar texto",
@@ -312,7 +320,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Action_CopyImage"] = "Copiar imagem",
         ["Status_ReadyLibrary"] = "Pronto · as capturas são guardadas na biblioteca local",
         ["Status_BarFooter"] = "Local-first · OCR offline",
-        ["Status_HotkeysOk"] = "Pronto · Ctrl+Shift+S região · Ctrl+Shift+F ecrã inteiro · Ctrl+Shift+W janela",
+        ["Status_HotkeysOk"] = "Pronto · {0} região · {1} ecrã inteiro · {2} janela",
         ["Status_HotkeysPartial"] = "Pronto · alguns atalhos já estão em uso por outra aplicação (use os botões)",
         ["Error_RestorePrintScreen"] = "Não foi possível repor a definição do Windows para Print Screen. O PrintSync voltará a tentar no próximo arranque.",
         ["Error_ChangePrintScreen"] = "Não foi possível alterar a definição do Windows para Print Screen.",
@@ -462,7 +470,15 @@ public sealed class Localizer : INotifyPropertyChanged
         ["TextPrompt_Title"] = "Adicionar texto",
         ["TextPrompt_Subtitle"] = "O texto é colocado onde clicou na imagem.",
         ["Overlay_RegionHint"] = "Arraste para capturar  ·  Esc para cancelar",
-        ["Overlay_WindowHint"] = "Clique numa janela para capturar  ·  Esc para cancelar"
+        ["Overlay_WindowHint"] = "Clique numa janela para capturar  ·  Esc para cancelar",
+
+        // M8: atalhos globais configuráveis
+        ["Settings_Hotkeys"] = "ATALHOS GLOBAIS",
+        ["Settings_HotkeyRegion"] = "Capturar região",
+        ["Settings_HotkeyFullscreen"] = "Ecrã inteiro",
+        ["Settings_HotkeyWindow"] = "Capturar janela",
+        ["Settings_HotkeyHint"] = "Use os modificadores Ctrl, Shift, Alt ou Win com uma letra, dígito, F1–F12, Espaço, Tab, Esc ou PrintScreen (ex.: Ctrl+Alt+S). Combinações inválidas ou duplicadas repõem as predefinições.",
+        ["Settings_HotkeyInvalid"] = "Alguns atalhos são inválidos ou duplicados e serão repostos nas predefinições."
     };
 
     // Declared after the string tables so their static initializers run first.

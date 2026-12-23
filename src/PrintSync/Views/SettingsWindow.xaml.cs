@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
     public int GifDurationSeconds { get; private set; } = 5;
     public List<CaptureRecipe> Recipes { get; private set; } = [];
     public bool? RunAtStartup { get; private set; }
+    public HotkeySettings Hotkeys { get; private set; } = new();
 
     private readonly List<CaptureRecipe> _recipes = [];
     private readonly StartupService _startup = new();
@@ -50,6 +51,10 @@ public partial class SettingsWindow : Window
         _s3SecretProtected = settings.S3SecretKeyProtected;
 
         TemplateBox.Text = settings.FilenameTemplate;
+        Hotkeys = (settings.Hotkeys ?? new HotkeySettings()).Normalize();
+        HotkeyRegionBox.Text = Hotkeys.Region;
+        HotkeyFullscreenBox.Text = Hotkeys.Fullscreen;
+        HotkeyWindowBox.Text = Hotkeys.Window;
 
         (UiLanguage switch
         {
@@ -122,6 +127,10 @@ public partial class SettingsWindow : Window
 
         UpdatePrintScreenUi();
         UpdateUploadPanels();
+        HotkeyRegionBox.TextChanged += (_, _) => UpdateHotkeyWarning();
+        HotkeyFullscreenBox.TextChanged += (_, _) => UpdateHotkeyWarning();
+        HotkeyWindowBox.TextChanged += (_, _) => UpdateHotkeyWarning();
+        UpdateHotkeyWarning();
 
         Closed += (_, _) => Localizer.Instance.SetLanguagePreference(_originalLanguage);
         MouseLeftButtonDown += (_, e) =>
@@ -136,6 +145,27 @@ public partial class SettingsWindow : Window
     }
 
     private string _originalLanguage { get; }
+
+    private void UpdateHotkeyWarning()
+    {
+        if (HotkeyWarningText is null) return;
+        var entered = new[]
+        {
+            HotkeyRegionBox.Text.Trim(),
+            HotkeyFullscreenBox.Text.Trim(),
+            HotkeyWindowBox.Text.Trim()
+        };
+        var parsed = new List<HotkeyBinding>();
+        bool invalid = false;
+        foreach (string s in entered)
+        {
+            if (!HotkeyBinding.TryParse(s, out var b)) { invalid = true; continue; }
+            if (parsed.Any(b.ConflictsWith)) { invalid = true; continue; }
+            parsed.Add(b);
+        }
+        HotkeyWarningText.Visibility = invalid ? Visibility.Visible : Visibility.Collapsed;
+        HotkeyWarningText.Text = Localizer.Instance.Get("Settings_HotkeyInvalid");
+    }
 
     private void PreviewLanguage(string preference)
     {
@@ -223,6 +253,12 @@ public partial class SettingsWindow : Window
         GifDurationSeconds = Gif3.IsChecked == true ? 3 : Gif8.IsChecked == true ? 8 : 5;
         Recipes = CaptureRecipe.NormalizeList(_recipes);
         RunAtStartup = StartupToggle.IsChecked == true;
+        Hotkeys = new HotkeySettings
+        {
+            Region = HotkeyRegionBox.Text.Trim(),
+            Fullscreen = HotkeyFullscreenBox.Text.Trim(),
+            Window = HotkeyWindowBox.Text.Trim()
+        }.Normalize();
 
         DialogResult = true;
     }
@@ -237,6 +273,7 @@ public partial class SettingsWindow : Window
         settings.ExportFormat = ExportFormat;
         settings.UploadType = UploadType;
         settings.Language = UiLanguage;
+        settings.Hotkeys = Hotkeys.Normalize();
         settings.MaxHistory = MaxHistory;
         settings.GifDurationSeconds = GifDurationSeconds;
         settings.Recipes = Recipes.Select(r => r.Clone()).ToList();

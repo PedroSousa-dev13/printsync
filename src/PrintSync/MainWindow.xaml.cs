@@ -93,6 +93,7 @@ public partial class MainWindow : Window
         Loc.LanguageChanged += (_, _) =>
         {
             UpdateDelayUi();
+            UpdateHotkeyUi();
             if (_lastPng is null) CaptureInfo.Text = Loc.Get("Status_ReadyLibrary");
         };
     }
@@ -164,10 +165,32 @@ public partial class MainWindow : Window
 
     private void RegisterHotkeys()
     {
-        bool region = RegisterHotKey(_hwnd, HotkeyRegionId, ModControl | ModShift | ModNoRepeat, VkS);
-        bool full = RegisterHotKey(_hwnd, HotkeyFullscreenId, ModControl | ModShift | ModNoRepeat, VkF);
-        bool window = RegisterHotKey(_hwnd, HotkeyWindowId, ModControl | ModShift | ModNoRepeat, VkW);
-        StatusText.Text = Loc.Get(region && full && window ? "Status_HotkeysOk" : "Status_HotkeysPartial");
+        var (region, full, window) = _settings.Hotkeys.Resolve();
+        bool okRegion = RegisterHotKey(_hwnd, HotkeyRegionId, region.NativeModifiers, (uint)region.VirtualKey);
+        bool okFull = RegisterHotKey(_hwnd, HotkeyFullscreenId, full.NativeModifiers, (uint)full.VirtualKey);
+        bool okWindow = RegisterHotKey(_hwnd, HotkeyWindowId, window.NativeModifiers, (uint)window.VirtualKey);
+        if (okRegion && okFull && okWindow) UpdateHotkeyUi();
+        else StatusText.Text = Loc.Get("Status_HotkeysPartial");
+    }
+
+    private void ReRegisterHotkeys()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        UnregisterHotKey(_hwnd, HotkeyRegionId);
+        UnregisterHotKey(_hwnd, HotkeyFullscreenId);
+        UnregisterHotKey(_hwnd, HotkeyWindowId);
+        RegisterHotkeys();
+    }
+
+    /// <summary>Updates the status line and empty-state hint with the active hotkeys.</summary>
+    private void UpdateHotkeyUi()
+    {
+        var (region, full, window) = _settings.Hotkeys.Resolve();
+        StatusText.Text = Loc.Format("Status_HotkeysOk", region.ToString(), full.ToString(), window.ToString());
+        EmptySubtitle.Text = Loc.Format("Empty_Subtitle", region.ToString());
+        RegionHotkeyHint.Text = region.ToString();
+        FullscreenHotkeyHint.Text = full.ToString();
+        WindowHotkeyHint.Text = window.ToString();
     }
 
     private void UnregisterHotkeys()
@@ -365,6 +388,12 @@ public partial class MainWindow : Window
             }
         }
 
+        if (confirmed)
+        {
+            ReRegisterHotkeys();
+            UpdateHotkeyUi();
+        }
+
         UpdateDelayUi();
         UpdateUploadButton();
 
@@ -375,7 +404,7 @@ public partial class MainWindow : Window
     private void ShowOnboarding()
     {
         bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
-        var dialog = new OnboardingWindow(_settings.Language, _settings.UsePrintScreenKey);
+        var dialog = new OnboardingWindow(_settings.Language, _settings.UsePrintScreenKey, _settings.Hotkeys);
         if (IsVisible) dialog.Owner = this;
         else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         dialog.ShowDialog();
@@ -392,7 +421,7 @@ public partial class MainWindow : Window
 
         UpdateDelayUi();
         UpdateUploadButton();
-        StatusText.Text = Loc.Get("Status_HotkeysOk");
+        UpdateHotkeyUi();
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
