@@ -279,4 +279,42 @@ public class EditorDocumentTests
         using var empty = doc.Render();
         Assert.True(IsWhite(empty.GetPixel(10, 10)));
     }
+
+    [Fact]
+    public void Redo_RestoresUndoneEdit_AndIsClearedByNewEdit()
+    {
+        using var doc = new EditorDocument(MakePng(60, 60, Color.White));
+        Assert.False(doc.CanRedo);
+        Assert.False(doc.Redo());
+
+        doc.AddAnnotation(new Annotation { Kind = AnnotationKind.Blackout, X = 0, Y = 0, Width = 20, Height = 20 });
+        Assert.True(doc.Undo());
+        Assert.True(doc.CanRedo);
+        Assert.True(doc.Redo());
+        Assert.False(doc.CanRedo);
+        using (var redone = doc.Render())
+            Assert.Equal(Color.Black.ToArgb(), redone.GetPixel(10, 10).ToArgb());
+
+        Assert.True(doc.Undo());
+        doc.AddAnnotation(new Annotation { Kind = AnnotationKind.Blackout, X = 30, Y = 30, Width = 20, Height = 20 });
+        Assert.False(doc.CanRedo);
+        Assert.False(doc.Redo());
+    }
+
+    [Fact]
+    public void Highlight_TintsRegionWithoutHidingBackground()
+    {
+        using var doc = new EditorDocument(MakePng(60, 60, Color.White));
+        doc.AddAnnotation(new Annotation
+        {
+            Kind = AnnotationKind.Highlight, X = 10, Y = 10, Width = 30, Height = 30, Color = "#FFFF00"
+        });
+
+        using var rendered = doc.Render();
+        Color inside = rendered.GetPixel(25, 25);
+        Assert.True(inside.R > 230 && inside.G > 230 && inside.B < 230 && inside.B > 80,
+            $"Expected translucent yellow tint, got {inside}");
+        Assert.True(IsWhite(rendered.GetPixel(5, 5)));
+        Assert.True(new Annotation { Kind = AnnotationKind.Highlight }.IsRegionLike);
+    }
 }

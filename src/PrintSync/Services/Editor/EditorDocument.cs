@@ -17,6 +17,7 @@ public sealed class EditorDocument : IDisposable
     private Bitmap _base;
     private List<Annotation> _annotations = [];
     private readonly Stack<Snapshot> _undo = [];
+    private readonly Stack<Snapshot> _redo = [];
 
     private sealed record Snapshot(byte[] BasePng, List<Annotation> Annotations);
 
@@ -29,6 +30,7 @@ public sealed class EditorDocument : IDisposable
     public int Height => _base.Height;
     public IReadOnlyList<Annotation> Annotations => _annotations;
     public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
 
     public int SuggestedStrokeWidth => Math.Max(2, (int)Math.Round(Math.Min(Width, Height) / 320.0));
     public float SuggestedFontSize => (float)Math.Clamp(Math.Min(Width, Height) / 34.0, 16.0, 64.0);
@@ -41,18 +43,32 @@ public sealed class EditorDocument : IDisposable
     public void AddAnnotation(Annotation annotation)
     {
         PushUndo();
+        _redo.Clear();
         _annotations.Add(annotation);
     }
 
     public bool Undo()
     {
         if (_undo.Count == 0) return false;
-        Snapshot snapshot = _undo.Pop();
+        _redo.Push(new Snapshot(ScreenCapture.ToPng(_base), new List<Annotation>(_annotations)));
+        Restore(_undo.Pop());
+        return true;
+    }
+
+    public bool Redo()
+    {
+        if (_redo.Count == 0) return false;
+        _undo.Push(new Snapshot(ScreenCapture.ToPng(_base), new List<Annotation>(_annotations)));
+        Restore(_redo.Pop());
+        return true;
+    }
+
+    private void Restore(Snapshot snapshot)
+    {
         Bitmap restored = Decode(snapshot.BasePng);
         _base.Dispose();
         _base = restored;
         _annotations = new List<Annotation>(snapshot.Annotations);
-        return true;
     }
 
     /// <summary>Destructively crops the base image and shifts/clips existing annotations. Undoable.</summary>
@@ -65,6 +81,7 @@ public sealed class EditorDocument : IDisposable
         if (x == 0 && y == 0 && width == Width && height == Height) return false;
 
         PushUndo();
+        _redo.Clear();
 
         var cropped = new Bitmap(width, height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(cropped))
@@ -148,6 +165,11 @@ public sealed class EditorDocument : IDisposable
                 ImageEffects.Blur(target, region, radius);
                 break;
             }
+
+            case AnnotationKind.Highlight:
+                using (var brush = new SolidBrush(Color.FromArgb(110, color.R, color.G, color.B)))
+                    g.FillRectangle(brush, a.X, a.Y, Math.Max(1, a.Width), Math.Max(1, a.Height));
+                break;
 
             case AnnotationKind.Rectangle:
                 using (var pen = MakePen(color, stroke))

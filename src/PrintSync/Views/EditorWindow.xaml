@@ -101,6 +101,8 @@
                     <RadioButton Style="{StaticResource SwatchRadio}" Background="#15130C" Tag="#15130C" GroupName="Color" Checked="Color_Checked" ToolTip="{local:Loc Editor_Color_Black}"/>
                     <Button x:Name="UndoButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_Undo}" Click="Undo_Click"
                             IsEnabled="False" Padding="12,7" FontSize="12.5" Margin="10,0,0,0" ToolTip="{local:Loc Editor_UndoTooltip}"/>
+                    <Button x:Name="RedoButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_Redo}" Click="Redo_Click"
+                            IsEnabled="False" Padding="12,7" FontSize="12.5" Margin="6,0,0,0" ToolTip="{local:Loc Editor_RedoTooltip}"/>
                 </StackPanel>
                 <WrapPanel VerticalAlignment="Center">
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Arrow}" Tag="Arrow" GroupName="Tool" IsChecked="True" Checked="Tool_Checked"/>
@@ -108,6 +110,7 @@
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Ellipse}" Tag="Ellipse" GroupName="Tool" Checked="Tool_Checked"/>
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Line}" Tag="Line" GroupName="Tool" Checked="Tool_Checked"/>
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Text}" Tag="Text" GroupName="Tool" Checked="Tool_Checked"/>
+                    <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Highlight}" Tag="Highlight" GroupName="Tool" Checked="Tool_Checked"/>
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Blur}" Tag="Blur" GroupName="Tool" Checked="Tool_Checked"/>
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Pixelate}" Tag="Pixelate" GroupName="Tool" Checked="Tool_Checked"/>
                     <RadioButton Style="{StaticResource ToolChip}" Content="{local:Loc Editor_Tool_Blackout}" Tag="Blackout" GroupName="Tool" Checked="Tool_Checked"/>

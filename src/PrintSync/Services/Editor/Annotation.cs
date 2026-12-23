@@ -7,6 +7,7 @@ public enum AnnotationKind
     Line,
     Arrow,
     Text,
+    Highlight,
     Blur,
     Pixelate,
     Blackout
@@ -31,6 +32,10 @@ public sealed record Annotation
     public float FontSize { get; init; } = 28f;
 
     public bool IsLineLike => Kind is AnnotationKind.Line or AnnotationKind.Arrow;
+
+    /// <summary>Rectangle-like kinds that are drawn by dragging a box (as opposed to click-to-place text).</summary>
+    public bool IsRegionLike => Kind is AnnotationKind.Rectangle or AnnotationKind.Ellipse
+        or AnnotationKind.Highlight or AnnotationKind.Blur or AnnotationKind.Pixelate or AnnotationKind.Blackout;
 
     public Annotation? TransformForCrop(int cropX, int cropY, int cropWidth, int cropHeight)
     {

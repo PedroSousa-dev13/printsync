@@ -17,7 +17,7 @@ public partial class EditorWindow : Window
 {
     private enum Tool
     {
-        Arrow, Rectangle, Ellipse, Line, Text, Blur, Pixelate, Blackout, Crop
+        Arrow, Rectangle, Ellipse, Line, Text, Highlight, Blur, Pixelate, Blackout, Crop
     }
 
     private static readonly Brush AccentBrush = Freeze(new SolidColorBrush(Color.FromRgb(232, 216, 166)));
@@ -78,6 +78,7 @@ public partial class EditorWindow : Window
             Tool.Ellipse => loc.Get("Editor_Hint_Ellipse"),
             Tool.Line => loc.Get("Editor_Hint_Line"),
             Tool.Text => loc.Get("Editor_Hint_Text"),
+            Tool.Highlight => loc.Get("Editor_Hint_Highlight"),
             Tool.Blur => loc.Get("Editor_Hint_Blur"),
             Tool.Pixelate => loc.Get("Editor_Hint_Pixelate"),
             Tool.Blackout => loc.Get("Editor_Hint_Blackout"),
@@ -89,6 +90,13 @@ public partial class EditorWindow : Window
     private void Undo_Click(object sender, RoutedEventArgs e)
     {
         if (!_doc.Undo()) return;
+        RenderPreview();
+        UpdateSizeText();
+    }
+
+    private void Redo_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_doc.Redo()) return;
         RenderPreview();
         UpdateSizeText();
     }
@@ -107,6 +115,11 @@ public partial class EditorWindow : Window
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
         {
             Undo_Click(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Y && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            Redo_Click(sender, e);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && !_dragging)
@@ -223,6 +236,7 @@ public partial class EditorWindow : Window
             _ when width < 3 || height < 3 => null,
             Tool.Rectangle => MakeShape(AnnotationKind.Rectangle, left, top, width, height),
             Tool.Ellipse => MakeShape(AnnotationKind.Ellipse, left, top, width, height),
+            Tool.Highlight => MakeShape(AnnotationKind.Highlight, left, top, width, height),
             Tool.Blur => MakeShape(AnnotationKind.Blur, left, top, width, height),
             Tool.Pixelate => MakeShape(AnnotationKind.Pixelate, left, top, width, height),
             Tool.Blackout => MakeShape(AnnotationKind.Blackout, left, top, width, height),
@@ -261,6 +275,7 @@ public partial class EditorWindow : Window
         {
             Brush fill = _tool switch
             {
+                Tool.Highlight => new SolidColorBrush(Color.FromArgb(0x55, 232, 216, 166)),
                 Tool.Blur or Tool.Pixelate or Tool.Crop => AccentFaint,
                 Tool.Blackout => BlackoutPreview,
                 _ => Brushes.Transparent
@@ -310,6 +325,7 @@ public partial class EditorWindow : Window
         using Bitmap bmp = _doc.Render();
         PreviewImage.Source = ScreenCapture.ToBitmapSource(bmp);
         UndoButton.IsEnabled = _doc.CanUndo;
+        RedoButton.IsEnabled = _doc.CanRedo;
     }
 
     private void UpdateSizeText() => SizeText.Text = $"{_doc.Width} × {_doc.Height} px";

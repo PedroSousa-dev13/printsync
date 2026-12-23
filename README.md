@@ -17,7 +17,7 @@ All planned milestones M1 through M7 are implemented (v1.0.0), plus configurable
 - System tray icon: closing the window hides to tray; right-click for capture modes, delay, settings, show and explicit Exit
 - Global hotkeys (configurable in Settings): `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker) — supports Ctrl/Shift/Alt/Win with a letter, digit, F1–F12, Space, Tab, Esc or PrintScreen; invalid or duplicate combinations fall back to defaults
 - Optional Print Screen takeover (Settings → Print Screen key, off by default): pauses Windows' "Print screen opens Snipping Tool" shortcut and maps Print Screen to Region (default), Full screen or Window capture. Turning the option off restores the previous Windows setting.
-- Editor & privacy (Edit button on a capture): non-destructive annotations (arrow, rectangle, ellipse, line, text with colour swatches), crop, and privacy redaction with blur, pixelate and blackout; undo (Ctrl+Z); edited captures are auto-saved to the library and all exported PNGs have ancillary metadata chunks stripped (text, EXIF, timestamps, colour profiles).
+- Editor & privacy (Edit button on a capture): non-destructive annotations (arrow, rectangle, ellipse, line, text, translucent highlight with colour swatches), crop, and privacy redaction with blur, pixelate and blackout; undo (Ctrl+Z) and redo (Ctrl+Y); edited captures are auto-saved to the library and all exported PNGs have ancillary metadata chunks stripped (text, EXIF, timestamps, colour profiles).
 - OCR (Copy text button on a capture): 100% local text extraction with bundled PP-OCRv5 Latin models via RapidOCR/ONNX (Portuguese and other Latin-script languages), tuned for low latency (capped ONNX threads + parallel line recognition), with the built-in Windows OCR as automatic fallback. Recognised text is copied to the clipboard and saved with the capture so the Recent sidebar can be searched by text (case-insensitive, accent-tolerant).
 - Export & sharing: Save as PNG, JPEG or WebP (default format in Settings, filename templates); Upload to a generic HTTP multipart endpoint, a JSON webhook (base64 data URI) or an S3-compatible bucket (AWS Signature V4, path-style). Bearer tokens and S3 secret keys are encrypted at rest with Windows DPAPI (current user); the Upload button copies the returned link to the clipboard.
 
@@ -88,6 +88,7 @@ To build the installer manually after publishing: `iscc /DMyAppVersion=1.0.0 ins
 - **M6 — Advanced:** done — scrolling window capture with overlap stitching, native animated GIF region recording (GIF89a/LZW), capture recipes, CLI (`--capture` / `--ocr`) and MCP stdio server (`--mcp`)
 - **M7 — Distribution & polish (v1.0.0):** done — run-at-Windows-startup setting, self-contained single-file `win-x64` publish, Inno Setup installer, GitLab CI + GitHub Actions CI/Release, full EN/pt-PT localization including editor and overlays
 - **M8 — Configurable global hotkeys:** done — user-defined capture shortcuts (region / full screen / window) with parsing, conflict detection, live validation, persisted in `settings.json`, reflected across the main window, onboarding and status line
+- **M9 — Editor power tools:** done — redo stack (Ctrl+Y) and translucent highlight annotation tool, EN/pt-PT localized
 
 ## Third-party libraries
 
