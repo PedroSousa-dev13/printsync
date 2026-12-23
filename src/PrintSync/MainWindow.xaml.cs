@@ -525,14 +525,7 @@ public partial class MainWindow : Window
         try
         {
             CaptureRecord record = _history.Add(png, bmp.Width, bmp.Height, mode, title);
-            _currentRecordId = record.Id;
-            _recent.Insert(0, new RecentItem(record));
-            while (_recent.Count > _settings.MaxHistory) _recent.RemoveAt(_recent.Count - 1);
-            RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
-
-            _suppressSelection = true;
-            RecentList.SelectedIndex = 0;
-            _suppressSelection = false;
+            AddToRecent(record);
         }
         catch (Exception ex)
         {
@@ -540,6 +533,18 @@ public partial class MainWindow : Window
         }
 
         PresentPng(png, info, status);
+    }
+
+    private void AddToRecent(CaptureRecord record)
+    {
+        _currentRecordId = record.Id;
+        _recent.Insert(0, new RecentItem(record));
+        while (_recent.Count > _settings.MaxHistory) _recent.RemoveAt(_recent.Count - 1);
+        RecentCountText.Text = $"{_recent.Count} / {_settings.MaxHistory}";
+
+        _suppressSelection = true;
+        RecentList.SelectedIndex = 0;
+        _suppressSelection = false;
     }
 
     private void PresentPng(byte[] png, string info, string status)
@@ -551,6 +556,42 @@ public partial class MainWindow : Window
         StatusText.Text = status;
         CopyButton.IsEnabled = true;
         SaveButton.IsEnabled = true;
+        EditButton.IsEnabled = true;
+    }
+
+    private void Edit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastPng is null) return;
+        var editor = new EditorWindow(_lastPng) { Owner = this };
+        bool? ok = editor.ShowDialog();
+        if (ok != true || editor.EditedPng is not byte[] edited) return;
+
+        int width, height;
+        try
+        {
+            using var ms = new MemoryStream(edited, writable: false);
+            using var bmp = new Bitmap(ms);
+            width = bmp.Width;
+            height = bmp.Height;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not read the edited image: {ex.Message}";
+            return;
+        }
+
+        string info = $"{width} × {height} px · PNG · Edited";
+        string status = "Edited capture · auto-saved to library";
+        try
+        {
+            CaptureRecord record = _history.Add(edited, width, height, "Edited", "");
+            AddToRecent(record);
+        }
+        catch (Exception ex)
+        {
+            status = $"Edited capture · library save failed: {ex.Message}";
+        }
+        PresentPng(edited, info, status);
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();
@@ -694,6 +735,7 @@ public partial class MainWindow : Window
                 CaptureInfo.Text = "Ready · captures are saved to your local library";
                 CopyButton.IsEnabled = false;
                 SaveButton.IsEnabled = false;
+                EditButton.IsEnabled = false;
             }
         }
         StatusText.Text = "Capture deleted from library";

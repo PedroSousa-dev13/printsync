@@ -17,6 +17,7 @@ Early development (M1 capture core). Current features:
 - System tray icon: closing the window hides to tray; right-click for capture modes, delay, settings, show and explicit Exit
 - Global hotkeys: `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker)
 - Optional Print Screen takeover (Settings → Print Screen key, off by default): pauses Windows' "Print screen opens Snipping Tool" shortcut and maps Print Screen to Region (default), Full screen or Window capture. Turning the option off restores the previous Windows setting.
+- Editor & privacy (Edit button on a capture): non-destructive annotations (arrow, rectangle, ellipse, line, text with colour swatches), crop, and privacy redaction with blur, pixelate and blackout; undo (Ctrl+Z); edited captures are auto-saved to the library and all exported PNGs have ancillary metadata chunks stripped (text, EXIF, timestamps, colour profiles).
 
 See the roadmap below for what comes next.
 
@@ -36,7 +37,7 @@ dotnet run --project src/PrintSync/PrintSync.csproj
 ## Roadmap
 
 - **M1 — Capture core:** done — region / full screen / window capture (click-to-pick + window list), configurable delay, system tray, recent-captures library (auto-save, max 100, SQLite index), configurable filename template
-- **M2 — Editor & privacy:** arrows, shapes, text, crop, blur/pixelate/blackout, undo, metadata stripping
+- **M2 — Editor & privacy:** done — arrows, shapes, text, crop, blur/pixelate/blackout, undo, PNG metadata stripping
 - **M3 — OCR:** pluggable `IOcrProvider`, local RapidOCR/ONNX engine (pt-PT), "Copy text", OCR search in history
 - **M4 — Export & sharing:** PNG/JPG/WebP, filename templates, generic HTTP/S3/webhook uploaders, DPAPI-protected tokens
 - **M5 — Branding & UX:** polished dark theme, own icon, onboarding, i18n (pt-PT), settings

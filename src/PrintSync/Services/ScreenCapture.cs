@@ -34,20 +34,22 @@ public static class ScreenCapture
         return bmp;
     }
 
+    /// <summary>Encodes a bitmap as PNG with all ancillary metadata chunks stripped.</summary>
     public static byte[] ToPng(Bitmap bmp)
     {
         using var ms = new MemoryStream();
         bmp.Save(ms, ImageFormat.Png);
-        return ms.ToArray();
+        return PngSanitizer.Strip(ms.ToArray());
     }
 
+    /// <summary>Encodes a BitmapSource as PNG with all ancillary metadata chunks stripped.</summary>
     public static byte[] ToPng(BitmapSource source)
     {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(source));
         using var ms = new MemoryStream();
         encoder.Save(ms);
-        return ms.ToArray();
+        return PngSanitizer.Strip(ms.ToArray());
     }
 
     public static BitmapSource ToBitmapSource(Bitmap bmp)
