@@ -957,7 +957,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Plugin_Office"] = "Microsoft Office",
         ["Settings_PluginsTitle"] = "Destination modules (built-in, no external DLLs)",
         ["Settings_ExcludedDestinations"] = "Excluded destination IDs",
-        ["Settings_ExcludedDestinationsHint"] = "Comma-separated IDs to hide individually (e.g. office_onenote, imgur).",
+        ["Settings_ExcludedDestinationsHint"] = "Comma-separated IDs to hide individually (e.g. office_onenote, imgur, win_share, email).",
         ["Settings_MaxUploadHistory"] = "Maximum upload history entries",
         ["Settings_ImgurSection"] = "Imgur",
         ["Settings_ImgurClientId"] = "Client-ID (register your own app at api.imgur.com/oauth2/addclient)",
@@ -1005,7 +1005,35 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Uploads_RemoveLocal"] = "Remove from local history",
         ["Uploads_RemovedLocal"] = "Removed from local upload history.",
         ["Uploads_ClearLocal"] = "Clear local history…",
-        ["Uploads_ClearLocalConfirm"] = "Remove all local upload links from PrintSync? Images on Imgur/S3 are NOT deleted."
+        ["Uploads_ClearLocalConfirm"] = "Remove all local upload links from PrintSync? Images on Imgur/S3 are NOT deleted.",
+
+        // M15.2 Windows Share and M15.3 Email
+        ["Dest_WinShare"] = "Windows Share",
+        ["Dest_Email"] = "Email",
+        ["Tooltip_WinShare"] = "Share via the native Windows share sheet",
+        ["Tooltip_Email"] = "Compose an email with the capture (never sends automatically)",
+        ["Plugin_Win10Extras"] = "Windows extras (Windows Share)",
+        ["Plugin_Email"] = "Email (Outlook / MAPI)",
+        ["Status_ShareOpened"] = "Windows Share opened.",
+        ["Status_ShareFailed"] = "Could not open Windows Share: {0}",
+        ["Email_Cancelled"] = "Email cancelled by the user.",
+        ["Email_Composed"] = "Email window opened — review and press Send in your mail app.",
+        ["Email_OutlookError"] = "Could not compose email in Outlook:",
+        ["Email_NoMethod"] = "No email method is available. Configure Outlook or set EmailMethod to 'mapi'.",
+        ["Email_MapiFailure"] = "MAPI failure sending the email.",
+        ["Email_MapiLogon"] = "MAPI logon failed — check your default mail client.",
+        ["Email_MapiDiskFull"] = "Disk full — could not save the email attachment.",
+        ["Email_MapiMemory"] = "Insufficient memory to send the MAPI email.",
+        ["Email_MapiAccessDenied"] = "Access denied by the mail client.",
+        ["Email_MapiUnknownRecipient"] = "One or more email recipients are unknown.",
+        ["Email_MapiTooLarge"] = "Email or attachment is too large.",
+        ["Email_MapiInvalidRecipients"] = "Invalid recipient addresses.",
+        ["Email_MapiGeneric"] = "MAPI error code {0} (check your default Windows mail client).",
+        ["Email_MapiException"] = "MAPI error: {0}",
+        ["Settings_EmailSection"] = "Email destination",
+        ["Settings_EmailMethod"] = "Email method",
+        ["Settings_PreferOutlook"] = "Prefer Outlook when available (falls back to MAPI)",
+        ["Settings_EmailHint"] = "Emails always open for review — PrintSync never sends automatically. Recipients separated by ';' or ','."
     };
 
     internal static readonly Dictionary<string, string> PortugueseStrings = new(StringComparer.Ordinal)
@@ -1878,7 +1906,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Plugin_Office"] = "Microsoft Office",
         ["Settings_PluginsTitle"] = "Módulos de destino (internos, sem DLLs externas)",
         ["Settings_ExcludedDestinations"] = "IDs de destinos excluídos",
-        ["Settings_ExcludedDestinationsHint"] = "IDs separados por vírgulas para ocultar individualmente (ex.: office_onenote, imgur).",
+        ["Settings_ExcludedDestinationsHint"] = "IDs separados por vírgulas para ocultar individualmente (ex.: office_onenote, imgur, win_share, email).",
         ["Settings_MaxUploadHistory"] = "Máximo de entradas no histórico de uploads",
         ["Settings_ImgurSection"] = "Imgur",
         ["Settings_ImgurClientId"] = "Client-ID (registe a sua própria app em api.imgur.com/oauth2/addclient)",
@@ -1926,7 +1954,35 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Uploads_RemoveLocal"] = "Remover do histórico local",
         ["Uploads_RemovedLocal"] = "Removido do histórico local de uploads.",
         ["Uploads_ClearLocal"] = "Limpar histórico local…",
-        ["Uploads_ClearLocalConfirm"] = "Remover todas as ligações locais do PrintSync? As imagens no Imgur/S3 NÃO são apagadas."
+        ["Uploads_ClearLocalConfirm"] = "Remover todas as ligações locais do PrintSync? As imagens no Imgur/S3 NÃO são apagadas.",
+
+        // M15.2 Windows Share and M15.3 Email
+        ["Dest_WinShare"] = "Partilha do Windows",
+        ["Dest_Email"] = "E-mail",
+        ["Tooltip_WinShare"] = "Partilhar através do painel nativo do Windows",
+        ["Tooltip_Email"] = "Compõe um e-mail com a captura (nunca envia automaticamente)",
+        ["Plugin_Win10Extras"] = "Extras do Windows (Partilha do Windows)",
+        ["Plugin_Email"] = "E-mail (Outlook / MAPI)",
+        ["Status_ShareOpened"] = "Partilha do Windows aberta.",
+        ["Status_ShareFailed"] = "Não foi possível abrir a Partilha do Windows: {0}",
+        ["Email_Cancelled"] = "E-mail cancelado pelo utilizador.",
+        ["Email_Composed"] = "Janela de e-mail aberta — reveja e prima Enviar na sua aplicação de correio.",
+        ["Email_OutlookError"] = "Não foi possível compor o e-mail no Outlook:",
+        ["Email_NoMethod"] = "Nenhum método de e-mail disponível. Configure o Outlook ou defina EmailMethod como 'mapi'.",
+        ["Email_MapiFailure"] = "Falha MAPI ao enviar o e-mail.",
+        ["Email_MapiLogon"] = "Falha no início de sessão MAPI — verifique o cliente de e-mail predefinido.",
+        ["Email_MapiDiskFull"] = "Disco cheio — não foi possível guardar o anexo.",
+        ["Email_MapiMemory"] = "Memória insuficiente para enviar o e-mail MAPI.",
+        ["Email_MapiAccessDenied"] = "Acesso negado pelo cliente de e-mail.",
+        ["Email_MapiUnknownRecipient"] = "Um ou mais destinatários são desconhecidos.",
+        ["Email_MapiTooLarge"] = "O e-mail ou o anexo é demasiado grande.",
+        ["Email_MapiInvalidRecipients"] = "Endereços de destinatários inválidos.",
+        ["Email_MapiGeneric"] = "Erro MAPI {0} (verifique o cliente de e-mail predefinido do Windows).",
+        ["Email_MapiException"] = "Erro MAPI: {0}",
+        ["Settings_EmailSection"] = "Destino de e-mail",
+        ["Settings_EmailMethod"] = "Método de e-mail",
+        ["Settings_PreferOutlook"] = "Preferir Outlook quando disponível (recorre a MAPI em alternativa)",
+        ["Settings_EmailHint"] = "Os e-mails abrem sempre para revisão — o PrintSync nunca envia automaticamente. Destinatários separados por ';' ou ','."
     };
 
     // Declared after the string tables so their static initializers run first.

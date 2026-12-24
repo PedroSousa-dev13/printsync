@@ -303,6 +303,21 @@ public sealed class AppSettings
         return result;
     }
 
+    // ----- M15.3 Email -----
+    public string MailTo { get; set; } = "";
+    public string MailCc { get; set; } = "";
+    public string MailBcc { get; set; } = "";
+    public string EmailSubjectPattern { get; set; } = "{title}";
+    public string EmailMethod { get; set; } = "outlook";
+    public bool PreferOutlookForEmail { get; set; } = true;
+    public string MailFormat { get; set; } = "Html";
+
+    public static string NormalizeEmailMethod(string? value) =>
+        string.Equals(value?.Trim(), "mapi", StringComparison.OrdinalIgnoreCase) ? "mapi" : "outlook";
+
+    public static string NormalizeMailFormat(string? value) =>
+        string.Equals(value?.Trim(), "Text", StringComparison.OrdinalIgnoreCase) ? "Text" : "Html";
+
     // ----- M16.1 destination modules -----
     public List<string> DisabledDestinationModules { get; set; } = [];
     public List<string> ExcludedDestinations { get; set; } = [];
@@ -553,6 +568,8 @@ public sealed class AppSettings
                     loaded.DisabledDestinationModules = NormalizeIdList(loaded.DisabledDestinationModules);
                     loaded.ExcludedDestinations = NormalizeIdList(loaded.ExcludedDestinations);
                     loaded.ImgurUploadFormat = NormalizeImgurUploadFormat(loaded.ImgurUploadFormat);
+                    loaded.EmailMethod = NormalizeEmailMethod(loaded.EmailMethod);
+                    loaded.MailFormat = NormalizeMailFormat(loaded.MailFormat);
                     loaded.ImgurUploadJpegQuality = Math.Clamp(loaded.ImgurUploadJpegQuality, 1, 100);
                     loaded.OfficeOutlookEmailFormat = NormalizeOfficeEmailFormat(loaded.OfficeOutlookEmailFormat);
                     loaded.OfficeTargetDocument = NormalizeOfficeTargetDocument(loaded.OfficeTargetDocument);

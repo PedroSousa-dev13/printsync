@@ -91,6 +91,10 @@ public sealed class GreenshotImportPreview
     public string LastCapturedRegion { get; set; } = "";
     public bool CleanWindowTitles { get; set; } = true;
     public List<TitleFixRule> TitleFixRules { get; set; } = [];
+    public string MailTo { get; set; } = "";
+    public string MailCc { get; set; } = "";
+    public string MailBcc { get; set; } = "";
+    public string EmailSubjectPattern { get; set; } = "{title}";
 
     public string HotkeyRegion { get; set; } = "";
     public string HotkeyFullscreen { get; set; } = "";
@@ -162,8 +166,18 @@ public sealed class GreenshotImportPreview
             HotkeyFullscreen = current.Hotkeys.Fullscreen,
             HotkeyWindow = current.Hotkeys.Window,
             HotkeyLastRegion = current.Hotkeys.Additional.TryGetValue(HotkeySettings.ActionLastRegion, out string? lr) ? lr : "",
-            GreenshotRunning = IsGreenshotRunning()
+            GreenshotRunning = IsGreenshotRunning(),
+            MailTo = current.MailTo,
+            MailCc = current.MailCc,
+            MailBcc = current.MailBcc,
+            EmailSubjectPattern = current.EmailSubjectPattern
         };
+
+        if (IniReader.TryGet(ini, "Core", "MailApiTo", out string mt)) preview.MailTo = mt.Trim();
+        if (IniReader.TryGet(ini, "Core", "MailApiCC", out string mc)) preview.MailCc = mc.Trim();
+        if (IniReader.TryGet(ini, "Core", "MailApiBCC", out string mb)) preview.MailBcc = mb.Trim();
+        if (IniReader.TryGet(ini, "Office", "EmailSubjectPattern", out string esp) && !string.IsNullOrWhiteSpace(esp))
+            preview.EmailSubjectPattern = global::PrintSync.Services.FilenameTemplate.ConvertLegacyTemplate(esp.Trim());
 
         // Destinations -> PostCaptureMode
         if (IniReader.TryGet(ini, "Core", "Destinations", out string destRaw))
@@ -388,6 +402,10 @@ public sealed class GreenshotImportPreview
         }
         settings.CleanWindowTitles = CleanWindowTitles;
         settings.TitleFixRules = global::PrintSync.Services.TitleFixRules.NormalizeList(TitleFixRules);
+        settings.MailTo = MailTo ?? "";
+        settings.MailCc = MailCc ?? "";
+        settings.MailBcc = MailBcc ?? "";
+        if (!string.IsNullOrWhiteSpace(EmailSubjectPattern)) settings.EmailSubjectPattern = EmailSubjectPattern;
 
         var additional = new Dictionary<string, string>(settings.Hotkeys.Additional ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
         additional[HotkeySettings.ActionLastRegion] = HotkeyLastRegion ?? "";

@@ -154,20 +154,44 @@ public static class FilenameTemplate
     public static string CleanTitle(string? title, IEnumerable<TitleFixRule>? rules, bool cleanWindowTitles) =>
         TitleFixRules.Apply(title, rules, cleanWindowTitles);
 
+    private static string CleanSubjectToken(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        string clean = TitleFixRules.RemoveInvisibleAndControl(value.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' '));
+        var sb = new StringBuilder(clean.Length);
+        bool lastSpace = false;
+        foreach (char c in clean)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                if (!lastSpace) sb.Append(' ');
+                lastSpace = true;
+            }
+            else
+            {
+                sb.Append(c);
+                lastSpace = false;
+            }
+        }
+        string trimmed = sb.ToString().Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
     public static string Expand(
         string? template,
         FilenameContext ctx,
         IEnumerable<TitleFixRule>? titleRules = null,
-        bool cleanWindowTitles = true)
+        bool cleanWindowTitles = true,
+        bool forFileName = true)
     {
         string tpl = string.IsNullOrWhiteSpace(template) ? DefaultTemplate : template;
         if (tpl.Contains("${", StringComparison.Ordinal)) tpl = ConvertLegacyTemplate(tpl);
 
         int counter = Math.Max(1, ctx.Counter);
         string cleanTitle = CleanTitle(ctx.Title, titleRules, cleanWindowTitles);
-        string titleToken = SanitizeFileName(cleanTitle, maxLength: 80, fallback: "");
-        string appToken = SanitizeFileName(ctx.AppName, maxLength: 60, fallback: "");
-        string modeToken = SanitizeFileName(ctx.Mode, maxLength: 40, fallback: "");
+        string titleToken = forFileName ? SanitizeFileName(cleanTitle, maxLength: 80, fallback: "") : CleanSubjectToken(cleanTitle, 120);
+        string appToken = forFileName ? SanitizeFileName(ctx.AppName, maxLength: 60, fallback: "") : CleanSubjectToken(ctx.AppName, 60);
+        string modeToken = forFileName ? SanitizeFileName(ctx.Mode, maxLength: 40, fallback: "") : CleanSubjectToken(ctx.Mode, 40);
 
         string expanded = CounterTokenRegex.Replace(tpl, match =>
         {
@@ -211,6 +235,11 @@ public static class FilenameTemplate
             .Replace("{user}", SanitizeFileName(Environment.UserName, 60, "user"));
 
         string fallback = "PrintSync_" + ctx.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture);
+        if (!forFileName)
+        {
+            string subject = CleanSubjectToken(expanded, 200);
+            return subject.Length > 0 ? subject : fallback;
+        }
         return SanitizeFileName(expanded, MaxBaseNameLength, fallback);
     }
 

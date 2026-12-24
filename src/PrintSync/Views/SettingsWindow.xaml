@@ -796,6 +796,43 @@
                                 <CheckBox x:Name="OfficeMeetingsToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_OfficeMeetings}" Margin="0,0,14,6"/>
                             </WrapPanel>
                             <TextBlock Text="{local:Loc Settings_OfficeHint}" Foreground="{DynamicResource Dim}" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap"/>
+
+                            <Border Height="1" Background="{DynamicResource Line}" Margin="0,20,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_EmailSection}" Style="{StaticResource FieldLabel}" Margin="0,18,0,8"/>
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,14,8">
+                                    <TextBlock Text="{local:Loc Settings_EmailMethod}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="EmailMethodBox" Width="150" SelectedIndex="0">
+                                        <ComboBoxItem Tag="outlook" Content="Outlook (COM)"/>
+                                        <ComboBoxItem Tag="mapi" Content="Simple MAPI"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,8">
+                                    <TextBlock Text="{local:Loc Settings_OfficeEmailFormat}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="MailFormatBox" Width="110" SelectedIndex="0">
+                                        <ComboBoxItem Tag="Html" Content="HTML"/>
+                                        <ComboBoxItem Tag="Text" Content="{local:Loc Settings_OfficeEmailText}"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock Text="{local:Loc Settings_OfficeSubject}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,6,0,6"/>
+                            <TextBox x:Name="MailSubjectBox"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <StackPanel Margin="0,0,10,0" Width="200">
+                                    <TextBlock Text="{local:Loc Settings_OfficeTo}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                                    <TextBox x:Name="MailToBox"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0" Width="150">
+                                    <TextBlock Text="{local:Loc Settings_OfficeCc}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                                    <TextBox x:Name="MailCcBox"/>
+                                </StackPanel>
+                                <StackPanel Width="150">
+                                    <TextBlock Text="{local:Loc Settings_OfficeBcc}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                                    <TextBox x:Name="MailBccBox"/>
+                                </StackPanel>
+                            </WrapPanel>
+                            <CheckBox x:Name="PreferOutlookToggle" Style="{StaticResource ToggleSwitch}" Content="{local:Loc Settings_PreferOutlook}" Margin="0,10,0,0"/>
+                            <TextBlock Text="{local:Loc Settings_EmailHint}" Foreground="{DynamicResource Dim}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>

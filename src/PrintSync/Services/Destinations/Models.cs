@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 using PrintSync.Services.Export;
+using PrintSync.Services.Integrations;
 using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Ocr;
@@ -249,6 +250,9 @@ public static class DestinationCatalog
 
     private static IEnumerable<string> VisibleM16Ids(AppSettings? settings)
     {
+        if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.Win10Extras) && WindowsShareService.IsSupported())
+            yield return "win_share";
+        if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.Email)) yield return "email";
         if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.Imgur)) yield return "imgur";
         if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.Office))
             foreach (string id in DestinationRegistry.Modules.First(m => m.PluginId == DestinationRegistry.Office).DestinationIds)
@@ -276,6 +280,8 @@ public static class DestinationCatalog
             "print" => Localizer.Instance.Get("Dest_Print"),
             "upload" => Localizer.Instance.Get("Dest_Upload"),
             "imgur" => Localizer.Instance.Get("Dest_Imgur"),
+            "win_share" => Localizer.Instance.Get("Dest_WinShare"),
+            "email" => Localizer.Instance.Get("Dest_Email"),
             "office_word" => Localizer.Instance.Get("Dest_OfficeWord"),
             "office_excel" => Localizer.Instance.Get("Dest_OfficeExcel"),
             "office_powerpoint" => Localizer.Instance.Get("Dest_OfficePowerpoint"),
@@ -296,6 +302,8 @@ public static class DestinationCatalog
         "upload" => "⇧",
         "print" => "P",
         "imgur" => "I",
+        "win_share" => "⇗",
+        "email" => "@",
         "office_word" => "W",
         "office_excel" => "X",
         "office_powerpoint" => "P",

@@ -811,6 +811,13 @@ public partial class SettingsWindow : Window
         OfficeWordAspectToggle.IsChecked = s.OfficeWordLockAspectRatio;
         OfficePptAspectToggle.IsChecked = s.OfficePowerpointLockAspectRatio;
         OfficeMeetingsToggle.IsChecked = s.OfficeOutlookAllowExportInMeetings;
+        SelectComboByTag(EmailMethodBox, AppSettings.NormalizeEmailMethod(s.EmailMethod));
+        SelectComboByTag(MailFormatBox, AppSettings.NormalizeMailFormat(s.MailFormat));
+        MailSubjectBox.Text = s.EmailSubjectPattern;
+        MailToBox.Text = s.MailTo;
+        MailCcBox.Text = s.MailCc;
+        MailBccBox.Text = s.MailBcc;
+        PreferOutlookToggle.IsChecked = s.PreferOutlookForEmail;
         OutputDirectoryBox.Text = s.EffectiveOutputDirectory;
         AutoSaveCapturesToggle.IsChecked = s.AutoSaveCapturesToFolder;
         CopyPathOnSaveToggle.IsChecked = s.CopyPathToClipboardOnSave;
@@ -971,6 +978,13 @@ public partial class SettingsWindow : Window
         s.OfficeWordLockAspectRatio = OfficeWordAspectToggle.IsChecked == true;
         s.OfficePowerpointLockAspectRatio = OfficePptAspectToggle.IsChecked == true;
         s.OfficeOutlookAllowExportInMeetings = OfficeMeetingsToggle.IsChecked == true;
+        s.EmailMethod = AppSettings.NormalizeEmailMethod(GetComboTag(EmailMethodBox));
+        s.MailFormat = AppSettings.NormalizeMailFormat(GetComboTag(MailFormatBox));
+        s.EmailSubjectPattern = MailSubjectBox.Text.Trim();
+        s.MailTo = MailToBox.Text.Trim();
+        s.MailCc = MailCcBox.Text.Trim();
+        s.MailBcc = MailBccBox.Text.Trim();
+        s.PreferOutlookForEmail = PreferOutlookToggle.IsChecked == true;
         s.AutoOcrIndexing = AutoOcrIndexToggle.IsChecked == true;
         s.ExcludeSensitiveFromOcr = ExcludeSensitiveOcrToggle.IsChecked == true;
         s.PrivacyExcludedProcesses = AppSettings.NormalizePrivacyExcludedProcesses(

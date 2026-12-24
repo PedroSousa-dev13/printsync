@@ -21,6 +21,7 @@ using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Export;
 using PrintSync.Services.Editor;
 using PrintSync.Services.Ipc;
+using PrintSync.Services.Integrations;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Mcp;
 using PrintSync.Services.Ocr;
@@ -2629,6 +2630,23 @@ public partial class MainWindow : Window
         };
         video.Click += (_, _) => _ = StartRecordVideoAsync();
         menu.Items.Add(video);
+
+        var emailItem = new Forms.ToolStripMenuItem(Loc.Get("Dest_Email"))
+        {
+            ToolTipText = Loc.Get("Tooltip_Email")
+        };
+        emailItem.Click += async (_, _) => await RunDirectDestinationAsync("email");
+        menu.Items.Add(emailItem);
+
+        if (WindowsShareService.IsSupported())
+        {
+            var shareItem = new Forms.ToolStripMenuItem(Loc.Get("Dest_WinShare"))
+            {
+                ToolTipText = Loc.Get("Tooltip_WinShare")
+            };
+            shareItem.Click += async (_, _) => await RunDirectDestinationAsync("win_share");
+            menu.Items.Add(shareItem);
+        }
         menu.Items.Add(new Forms.ToolStripSeparator());
 
         var recipes = new Forms.ToolStripMenuItem(Loc.Get("Action_Recipes"));
@@ -2713,6 +2731,65 @@ public partial class MainWindow : Window
             ShowMain();
         }
         finally { _busy = false; }
+    }
+
+    private async Task RunDirectDestinationAsync(string destinationId)
+    {
+        try
+        {
+            byte[]? png = _lastPng;
+            if (png is null)
+            {
+                Hide();
+                await RunDelayAsync();
+                using (Bitmap screen = ScreenCapture.CaptureVirtualScreen())
+                {
+                    var overlay = new CaptureOverlay(ScreenCapture.ToBitmapSource(screen));
+                    if (overlay.ShowDialog() != true || overlay.SelectedPixelRect is not Int32Rect rect)
+                    {
+                        ShowMain();
+                        return;
+                    }
+                    using Bitmap region = ScreenCapture.CaptureRegion(
+                        WindowCapture.VirtualScreenX + rect.X, WindowCapture.VirtualScreenY + rect.Y, rect.Width, rect.Height);
+                    png = ScreenCapture.ToPng(region);
+                }
+                ShowMain();
+            }
+
+            var source = ScreenCapture.FromPng(png);
+            var ctx = new ExportContext
+            {
+                Settings = _settings, PngBytes = png, Width = source.PixelWidth, Height = source.PixelHeight,
+                Title = "", Mode = Loc.Get("Mode_Region")
+            };
+            var dispatcher = new DestinationDispatcher(CoreDestinationFactory.CreateHandlers(BuildDestinationDeps()));
+            DestinationDispatchSummary summary = await dispatcher.RunAsync(_settings, ctx, [destinationId]);
+            StatusText.Text = summary.LastMessage ?? "";
+
+            // Plan M15.2: on Windows Share failure fall back to the destination picker with alternatives.
+            if (summary.Errors.Count > 0)
+            {
+                MessageBox.Show(this, string.Join("\n", summary.Errors), "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (destinationId == "win_share")
+                {
+                    var alternatives = dispatcher.GetAvailableInOrder(_settings, ctx,
+                        ["open_editor", "copy_image", "save_direct", "save_as", "email"]);
+                    var picker = new DestinationPickerWindow(ctx, alternatives);
+                    if (picker.ShowDialog() == true && picker.SelectedDestinationId is { Length: > 0 } chosen)
+                    {
+                        DestinationDispatchSummary alt = await dispatcher.RunAsync(_settings, ctx, [chosen]);
+                        StatusText.Text = alt.LastMessage ?? "";
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"Direct destination '{destinationId}' failed", ex);
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
     }
 
     private async Task OpenCollageAsync()

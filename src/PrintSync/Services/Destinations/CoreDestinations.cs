@@ -368,6 +368,10 @@ public static class CoreDestinationFactory
         try { settings = deps.SettingsProvider() ?? new AppSettings(); }
         catch { settings = new AppSettings(); }
 
+        if (DestinationRegistry.IsDestinationEnabled(settings, "win_share"))
+            handlers.Add(new WindowsShareDestinationHandler());
+        if (DestinationRegistry.IsDestinationEnabled(settings, "email"))
+            handlers.Add(new EmailDestinationHandler());
         if (DestinationRegistry.IsDestinationEnabled(settings, "imgur"))
             handlers.Add(new ImgurDestinationHandler(deps));
         if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.Office))

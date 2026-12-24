@@ -21,12 +21,16 @@ public static class DestinationRegistry
     public const string ExternalCommands = "externalcommand";
     public const string Imgur = "imgur";
     public const string Office = "office";
+    public const string Win10Extras = "win10extras";
+    public const string Email = "email";
 
     public static readonly IReadOnlyList<DestinationModuleInfo> Modules =
     [
         new(Core, "Plugin_Core", "1.0", false,
             ["open_editor", "save_direct", "save_as", "copy_image", "copy_ocr", "copy_path", "upload"], ""),
         new(Print, "Plugin_Print", "1.0", false, ["print"], ""),
+        new(Win10Extras, "Plugin_Win10Extras", "1.0", true, ["win_share"], "Settings_TabPlugins"),
+        new(Email, "Plugin_Email", "1.0", true, ["email"], "Settings_TabPlugins"),
         new(ExternalCommands, "Plugin_ExternalCommands", "1.0", true, [], "Settings_TabCommands"),
         new(Imgur, "Plugin_Imgur", "1.0", true, ["imgur"], "Settings_TabPlugins"),
         new(Office, "Plugin_Office", "1.0", true,
