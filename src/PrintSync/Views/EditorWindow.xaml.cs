@@ -15,6 +15,9 @@ using PrintSync.Services.Editor;
 using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
+using PrintSync.Services.Ocr;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
 using DrawingBitmap = System.Drawing.Bitmap;
 using DrawingColor = System.Drawing.Color;
 using DrawingPointF = System.Drawing.PointF;
@@ -34,7 +37,7 @@ public partial class EditorWindow : Window
 {
     private enum Tool
     {
-        Select, Arrow, Rectangle, Ellipse, Line, Text, Freehand, SpeechBubble, StepLabel,
+        Select, Arrow, Rectangle, Ellipse, Line, Text, Freehand, SpeechBubble, StepLabel, Magnify,
         Highlight, Blur, Pixelate, Blackout, Crop
     }
 
@@ -74,6 +77,9 @@ public partial class EditorWindow : Window
     private Guid _gestureObjectId;
 
     private Shape? _liveShape;
+    private DrawingRect? _cropCandidate;
+    private Shape? _cropCandidateShape;
+    private string _cropMode = "Free";
     private System.Windows.Shapes.Polyline? _freehandShape;
     private List<DrawingPointF>? _freehandPoints;
     private Rectangle? _marqueeShape;
@@ -94,12 +100,24 @@ public partial class EditorWindow : Window
     private bool _allowClose;
     private bool _confirmingClose;
     private int _nextStepNumber = 1;
+    private bool _stepStartExplicit;
+    private bool _stepStartDirty;
+    private OcrService? _localOcr;
     private byte[]? _previewPngBytes;
 
     public byte[]? EditedPng { get; private set; }
 
     /// <summary>Raised whenever Save (non-closing) persists to the Library via the session controller.</summary>
     public event Action<CaptureRecord>? SavedToLibrary;
+
+    public void ShowInitialWarning(string message)
+    {
+        Loaded += (_, _) =>
+        {
+            EditorStatusText.Text = message;
+            MessageBox.Show(this, message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        };
+    }
 
     public EditorWindow(byte[] png)
         : this(png, null, null, null, "", "")
@@ -113,14 +131,26 @@ public partial class EditorWindow : Window
         DestinationDependencies? destDeps = null,
         string title = "",
         string appName = "")
+        : this(new EditorDocument(png), settings, session, destDeps, title, appName)
+    {
+    }
+
+    public EditorWindow(
+        EditorDocument document,
+        AppSettings? settings,
+        EditorSessionController? session = null,
+        DestinationDependencies? destDeps = null,
+        string title = "",
+        string appName = "")
     {
         InitializeComponent();
-        _doc = new EditorDocument(png);
+        _doc = document ?? throw new ArgumentNullException(nameof(document));
         _settings = settings;
         _session = session;
         _destDeps = destDeps;
         _title = title ?? "";
         _appName = appName ?? "";
+        _nextStepNumber = EditorUiRules.NormalizeStepStart(settings?.EditorStepStart ?? 1);
 
         foreach (AnnotationKind kind in Enum.GetValues<AnnotationKind>())
         {
@@ -199,6 +229,7 @@ public partial class EditorWindow : Window
         Tool.SpeechBubble => AnnotationKind.SpeechBubble,
         Tool.StepLabel => AnnotationKind.StepLabel,
         Tool.Highlight => AnnotationKind.Highlight,
+        Tool.Magnify => AnnotationKind.Magnify,
         Tool.Blur => AnnotationKind.Blur,
         Tool.Pixelate => AnnotationKind.Pixelate,
         Tool.Blackout => AnnotationKind.Blackout,
@@ -251,6 +282,7 @@ public partial class EditorWindow : Window
 
         if (IsLoaded)
         {
+            ClearCropCandidate();
             CommitInlineText();
             EndArrowBurst();
             CancelActiveGesture(commitInstead: false);
@@ -299,6 +331,7 @@ public partial class EditorWindow : Window
             Tool.SpeechBubble => loc.Get("Editor_Hint_SpeechBubble"),
             Tool.StepLabel => loc.Get("Editor_Hint_StepLabel"),
             Tool.Highlight => loc.Get("Editor_Hint_Highlight"),
+            Tool.Magnify => loc.Get("Editor_Hint_Magnify"),
             Tool.Blur => loc.Get("Editor_Hint_Blur"),
             Tool.Pixelate => loc.Get("Editor_Hint_Pixelate"),
             Tool.Blackout => loc.Get("Editor_Hint_Blackout"),
@@ -310,6 +343,7 @@ public partial class EditorWindow : Window
     private void UpdateStatusFlags()
     {
         UndoButton.IsEnabled = _doc.CanUndo;
+        UndoHistoryButton.IsEnabled = _doc.CanUndo;
         RedoButton.IsEnabled = _doc.CanRedo;
         SaveStateText.Text = _doc.IsDirty ? "●" : "✓";
         SaveStateText.ToolTip = _doc.IsDirty ? Localizer.Instance.Get("Editor_UnsavedDotTip") : Localizer.Instance.Get("Editor_SavedCleanTip");
@@ -325,6 +359,63 @@ public partial class EditorWindow : Window
         PersistCurrentToSessionOrDefault(closeAfter: false);
     }
 
+    private void SaveProject_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineText();
+        EndArrowBurst();
+        if (_doc.InTransaction) _doc.CommitTransaction();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "PrintSync project (*.psync)|*.psync",
+            DefaultExt = ".psync",
+            AddExtension = true,
+            FileName = string.IsNullOrWhiteSpace(_title) ? "PrintSync.psync" : IoPath.GetFileNameWithoutExtension(_title) + ".psync",
+            InitialDirectory = _settings?.EffectiveOutputDirectory ?? AppSettings.DefaultOutputDirectory,
+            Title = Localizer.Instance.Get("Editor_SaveProject")
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            ProjectFileService.Save(dialog.FileName, _doc);
+            using DrawingBitmap rendered = _doc.Render();
+            byte[] png = ScreenCapture.ToPng(rendered);
+            EditedPng = png;
+            string message = Localizer.Instance.Format("Editor_ProjectSaved", IoPath.GetFileName(dialog.FileName));
+            if (_session is not null)
+            {
+                try
+                {
+                    EditorSaveResult result = _session.Save(png, rendered.Width, rendered.Height, _doc.Annotations, _doc);
+                    SavedToLibrary?.Invoke(result.Record);
+                    if (result.SidecarError is not null)
+                    {
+                        AppLog.Warn("Project saved, but the Library sidecar could not be updated: " + result.SidecarError);
+                        message += " · " + Localizer.Instance.Get("Editor_SidecarSaveFailed");
+                        MessageBox.Show(this, Localizer.Instance.Format("Editor_SidecarSaveWarning", result.SidecarError),
+                            "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("Project saved, but the Library image could not be updated", ex);
+                    message += " · " + Localizer.Instance.Get("Editor_LibraryUpdateFailed");
+                    MessageBox.Show(this, Localizer.Instance.Format("Editor_ProjectSavedLibraryWarning", ex.Message),
+                        "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            _doc.MarkClean();
+            UpdateStatusFlags();
+            EditorStatusText.Text = message;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Editor project save failed", ex);
+            EditorStatusText.Text = ex.Message;
+            MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     /// <summary>Returns true when a Save succeeded (or produced an EditedPng fallback for non-Library editors).</summary>
     private bool PersistCurrentToSessionOrDefault(bool closeAfter)
     {
@@ -336,34 +427,49 @@ public partial class EditorWindow : Window
 
             if (_session is not null)
             {
-                EditorSaveResult result = _session.Save(png, bmp.Width, bmp.Height, _doc.Annotations);
-                _doc.MarkClean();
-                EditorStatusText.Text = Localizer.Instance.Format("Editor_SavedLibraryStatus", IoPath.GetFileName(result.Record.FilePath));
+                EditorSaveResult result = _session.Save(png, bmp.Width, bmp.Height, _doc.Annotations, _doc);
                 SavedToLibrary?.Invoke(result.Record);
+                EditorStatusText.Text = Localizer.Instance.Format("Editor_SavedLibraryStatus", IoPath.GetFileName(result.Record.FilePath));
+                if (result.SidecarError is not null)
+                {
+                    AppLog.Warn("Library PNG saved, but the editable sidecar failed: " + result.SidecarError);
+                    EditorStatusText.Text += " · " + Localizer.Instance.Get("Editor_SidecarSaveFailed");
+                    UpdateStatusFlags();
+                    MessageBox.Show(this, Localizer.Instance.Format("Editor_SidecarSaveWarning", result.SidecarError),
+                        "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return false;
+                }
+                _doc.MarkClean();
             }
             else if (_settings is not null && _session is null && _destDeps?.History is { } history && _sourceRecordForSave is not null)
             {
                 bool ok = history.UpdatePng(_sourceRecordForSave.Id, png, bmp.Width, bmp.Height);
-                if (ok)
-                {
-                    _doc.MarkClean();
-                    EditorStatusText.Text = Localizer.Instance.Format("Editor_SavedLibraryStatus", IoPath.GetFileName(_sourceRecordForSave.FilePath));
-                }
+                if (!ok) throw new IOException(Localizer.Instance.Get("Editor_LibraryUpdateFailed"));
+                _doc.MarkClean();
+                EditorStatusText.Text = Localizer.Instance.Format("Editor_SavedLibraryStatus", IoPath.GetFileName(_sourceRecordForSave.FilePath));
             }
             else if (!closeAfter)
             {
                 // Standalone Save without Library target: ask where to save the flattened image (does not close editor).
+                ExportFormat defaultFmt = ImageEncoder.Parse(_settings?.ExportFormat);
                 var dlg = new Microsoft.Win32.SaveFileDialog
                 {
-                    Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg|WebP (*.webp)|*.webp",
+                    Filter = SaveDialogFormats.BuildFilter(),
+                    FilterIndex = SaveDialogFormats.GetFilterIndex(defaultFmt),
+                    DefaultExt = "." + ImageEncoder.Extension(defaultFmt),
+                    AddExtension = true,
                     FileName = string.IsNullOrWhiteSpace(_title) ? "PrintSync" : IoPath.GetFileNameWithoutExtension(_title),
-                    InitialDirectory = _settings?.EffectiveOutputDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
+                    InitialDirectory = _settings?.EffectiveOutputDirectory ?? AppSettings.DefaultOutputDirectory
                 };
                 if (dlg.ShowDialog(this) != true) return false;
-                string ext = IoPath.GetExtension(dlg.FileName).ToLowerInvariant();
-                var fmt = ext is ".jpg" or ".jpeg" ? ExportFormat.Jpeg : ext == ".webp" ? ExportFormat.Webp : ExportFormat.Png;
-                byte[] bytes = ext == ".png" ? png : ImageEncoder.Encode(png, fmt);
-                File.WriteAllBytes(dlg.FileName, bytes);
+                string path = SaveDialogFormats.NormalizePath(dlg.FileName, SaveDialogFormats.GetFormatAtFilterIndex(dlg.FilterIndex));
+                ExportFormat fmt = SaveDialogFormats.FormatForExtension(path, defaultFmt);
+                ImageEncodeOptions? encodeOptions = _settings is not null
+                    ? QualityPromptHelper.ApplyInteractiveQuality(_settings, fmt, this)
+                    : new ImageEncodeOptions();
+                if (encodeOptions is null) return false;
+                byte[] bytes = ImageEncoder.Encode(png, fmt, encodeOptions, new PrintSync.Services.Integrations.ProcessRunner());
+                File.WriteAllBytes(path, bytes);
                 _doc.MarkClean();
                 EditorStatusText.Text = Localizer.Instance.Format("Editor_SavedFileStatus", IoPath.GetFileName(dlg.FileName));
             }
@@ -391,8 +497,15 @@ public partial class EditorWindow : Window
         CommitInlineText();
         EndArrowBurst();
         if (_doc.InTransaction) _doc.CommitTransaction();
-        using DrawingBitmap bmp = _doc.Render();
-        EditedPng = ScreenCapture.ToPng(bmp);
+        if (_session is not null)
+        {
+            if (!PersistCurrentToSessionOrDefault(closeAfter: true)) return;
+        }
+        else
+        {
+            using DrawingBitmap bmp = _doc.Render();
+            EditedPng = ScreenCapture.ToPng(bmp);
+        }
         _doc.MarkClean();
         _allowClose = true;
         DialogResult = true;
@@ -483,6 +596,243 @@ public partial class EditorWindow : Window
         if (_doc.Redo()) AfterDocStateChanged();
     }
 
+    private void UndoHistory_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineText();
+        EndArrowBurst();
+        CancelActiveGesture(commitInstead: true);
+        IReadOnlyList<string> labels = _doc.GetUndoHistoryLabels();
+        var menu = CreateDarkContextMenu();
+        int shown = Math.Min(labels.Count, 20);
+        for (int i = 0; i < shown; i++)
+        {
+            int steps = i + 1;
+            string friendly = FriendlyUndoAction(labels[i]);
+            string header = i == 0
+                ? Localizer.Instance.Format("Editor_UndoMenuItemOne", friendly)
+                : Localizer.Instance.Format("Editor_UndoMenuItemMany", friendly, steps);
+            var item = new MenuItem { Header = header, Foreground = FindResource("Text") as Brush };
+            item.Click += (_, _) =>
+            {
+                if (_doc.UndoSteps(steps) > 0) AfterDocStateChanged();
+            };
+            menu.Items.Add(item);
+        }
+        menu.PlacementTarget = UndoHistoryButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private static string FriendlyUndoAction(string raw)
+    {
+        string key = EditorUiRules.UndoCategory(raw) switch
+        {
+            "add" => "Editor_UndoAction_Add",
+            "duplicate" => "Editor_UndoAction_Duplicate",
+            "delete" => "Editor_UndoAction_Delete",
+            "move" => "Editor_UndoAction_Move",
+            "crop" => "Editor_UndoAction_Crop",
+            "rotate" => "Editor_UndoAction_Rotate",
+            "zorder" => "Editor_UndoAction_ZOrder",
+            "base" => "Editor_UndoAction_Image",
+            "redact" => "Editor_UndoAction_Redact",
+            _ => "Editor_UndoAction_Edit"
+        };
+        return Localizer.Instance.Get(key);
+    }
+
+    private void RotateSelectedBy(double degrees)
+    {
+        CommitInlineText();
+        EndArrowBurst();
+        CancelActiveGesture(commitInstead: true);
+        if (_selectedIds.Count == 0) return;
+        if (_doc.RotateAnnotations(_selectedIds.ToArray(), degrees)) AfterDocStateChanged();
+    }
+
+    private void RedactText_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineText();
+        EndArrowBurst();
+        CancelActiveGesture(commitInstead: true);
+        try
+        {
+            byte[] png;
+            int w, h;
+            using (DrawingBitmap bmp = _doc.Render())
+            {
+                png = ScreenCapture.ToPng(bmp);
+                w = bmp.Width;
+                h = bmp.Height;
+            }
+            OcrService ocr = _destDeps?.Ocr ?? (_localOcr ??= OcrService.CreateDefault());
+            var dialog = new RedactTextWindow(png, ocr, w, h) { Owner = this };
+            if (dialog.ShowDialog() != true) return;
+            ApplyRedactionMatches(dialog.ConfirmedMatches, dialog.AnnotationRequest);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Automatic text redaction failed", ex);
+            EditorStatusText.Text = ex.Message;
+            MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ApplyRedactionMatches(IReadOnlyList<RedactionMatch> matches, RedactionRequest request)
+    {
+        if (matches.Count == 0) return;
+        _doc.BeginTransaction("TextRedaction");
+        var ids = new List<Guid>();
+        foreach (RedactionMatch match in matches)
+        {
+            Annotation annotation = TextRedactionService.CreateAnnotation(match, request, _doc.Width, _doc.Height);
+            _doc.AddAnnotation(annotation);
+            ids.Add(annotation.Id);
+        }
+        _doc.CommitTransaction();
+        _selectedIds.Clear();
+        _selectedIds.AddRange(ids);
+        AfterDocStateChanged();
+        EditorStatusText.Text = Localizer.Instance.Format("Editor_RedactedCount", ids.Count);
+    }
+
+    private void StepStartStepper_ValueChanged(double value)
+    {
+        if (_propSync) return;
+        _nextStepNumber = EditorUiRules.NormalizeStepStart((int)Math.Round(value));
+        _stepStartExplicit = true;
+        _stepStartDirty = true;
+        if (_settings is not null) _settings.EditorStepStart = _nextStepNumber;
+    }
+
+    private void InsertImage_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        DarkMenuRenderer.Apply(menu);
+        AddImageCommand(menu, "Editor_InsertImageFile", () => InsertImageFromFile());
+        AddImageCommand(menu, "Editor_InsertImageClipboard", () => _ = InsertImageFromClipboardAsync());
+        AddImageCommand(menu, "Editor_InsertImageWindow", () => _ = InsertImageFromWindowAsync());
+        AddImageCommand(menu, "Editor_InsertQr", () => InsertQrCode());
+
+        Point origin = InsertImageButton.TranslatePoint(new Point(0, InsertImageButton.ActualHeight), this);
+        Point screen = PointToScreen(origin);
+        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    }
+
+    private void InsertQrCode()
+    {
+        try
+        {
+            CommitInlineText();
+            EndArrowBurst();
+            var dialog = new QrCodeInsertWindow(_settings) { Owner = this };
+            if (dialog.ShowDialog() != true || dialog.GeneratedQr is null) return;
+            using DrawingBitmap bmp = dialog.GeneratedQr;
+            InsertBitmapAsImageObject(bmp);
+            EditorStatusText.Text = Localizer.Instance.Get("Editor_InsertQr");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Editor insert QR code failed: " + ex.Message);
+            MessageBox.Show(this, Localizer.Instance.Format("Editor_InsertImageFailed", ex.Message),
+                "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void InsertImageFromFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = Localizer.Instance.Get("Editor_InsertImageTitle"),
+            Filter = Localizer.Instance.Get("Editor_InsertImageFilter"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            CommitInlineText();
+            EndArrowBurst();
+            using DrawingBitmap bmp = ScreenCapture.LoadBitmapAnyFormat(dialog.FileName);
+            InsertBitmapAsImageObject(bmp);
+            EditorStatusText.Text = Localizer.Instance.Format("Editor_InsertedImageFrom", IoPath.GetFileName(dialog.FileName));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Editor insert image from file failed: " + ex.Message);
+            MessageBox.Show(this, Localizer.Instance.Format("Editor_InsertImageFailed", ex.Message),
+                "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task InsertImageFromClipboardAsync()
+    {
+        try
+        {
+            CommitInlineText();
+            EndArrowBurst();
+            byte[]? png = await ClipboardHelper.TryGetImageAsync();
+            if (png is null || png.Length == 0)
+            {
+                EditorStatusText.Text = Localizer.Instance.Get("Editor_ClipboardNoImage");
+                MessageBox.Show(this, Localizer.Instance.Get("Editor_ClipboardNoImage"), "PrintSync", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            using var ms = new MemoryStream(png, writable: false);
+            using var bmp = new DrawingBitmap(ms);
+            InsertBitmapAsImageObject(bmp);
+            EditorStatusText.Text = Localizer.Instance.Get("Editor_InsertedImageFromClipboard");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Editor insert image from clipboard failed: " + ex.Message);
+            MessageBox.Show(this, Localizer.Instance.Format("Editor_InsertImageFailed", ex.Message),
+                "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task InsertImageFromWindowAsync()
+    {
+        CommitInlineText();
+        EndArrowBurst();
+        CancelActiveGesture(commitInstead: true);
+        bool wasVisible = IsVisible;
+        bool captured = false;
+        try
+        {
+            if (IsVisible) Hide();
+            await Task.Delay(140).ConfigureAwait(true);
+
+            var windows = WindowCapture.GetWindows();
+            var overlay = new WindowPickOverlay(windows);
+            bool? ok = overlay.ShowDialog();
+            WindowInfo? selected = overlay.SelectedWindow;
+            if (ok != true || selected is null) return;
+
+            using DrawingBitmap bmp = WindowCapture.Capture(selected, _settings);
+            if (wasVisible)
+            {
+                Show();
+                Activate();
+            }
+            InsertBitmapAsImageObject(bmp);
+            EditorStatusText.Text = Localizer.Instance.Format("Editor_InsertedImageFrom", selected.Title);
+            captured = true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Editor insert image from window failed: " + ex.Message);
+            EditorStatusText.Text = Localizer.Instance.Format("Editor_InsertWindowFailed", ex.Message);
+        }
+        finally
+        {
+            if (wasVisible && !IsVisible && !captured)
+            {
+                try { Show(); Activate(); } catch { }
+            }
+        }
+    }
+
     private void AfterDocStateChanged()
     {
         _selectedIds.RemoveAll(id => FindAnnotation(id) is null);
@@ -520,6 +870,203 @@ public partial class EditorWindow : Window
         PreviewImage.Height = Math.Max(1, _doc.Height * _viewport.Scale);
         PreviewImage.Margin = new Thickness(_viewport.OffsetX, _viewport.OffsetY, 0, 0);
         ZoomLevelText.Text = ((int)Math.Round(_viewport.Scale * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+        UpdateCropCandidatePreview();
+    }
+
+    private void UpdateCropCandidatePreview()
+    {
+        if (_cropCandidateShape is not null) Overlay.Children.Remove(_cropCandidateShape);
+        _cropCandidateShape = null;
+        if (_cropCandidate is not { } crop || Overlay is null) return;
+
+        Point topLeft = ImageToScreen(crop.Left, crop.Top);
+        Point bottomRight = ImageToScreen(crop.Right, crop.Bottom);
+        _cropCandidateShape = new System.Windows.Shapes.Rectangle
+        {
+            Width = Math.Max(1, bottomRight.X - topLeft.X),
+            Height = Math.Max(1, bottomRight.Y - topLeft.Y),
+            Stroke = AccentBrush,
+            StrokeThickness = 2,
+            Fill = new SolidColorBrush(Color.FromArgb(0x20, 232, 216, 166)),
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(_cropCandidateShape, topLeft.X);
+        Canvas.SetTop(_cropCandidateShape, topLeft.Y);
+        Overlay.Children.Add(_cropCandidateShape);
+    }
+
+    private void SetCropCandidate(DrawingRect candidate)
+    {
+        _cropCandidate = candidate;
+        UpdateCropCandidatePreview();
+        RefreshPropertiesBar();
+        HintText.Text = Localizer.Instance.Get("Editor_Hint_CropConfirm");
+    }
+
+    private void ClearCropCandidate()
+    {
+        _cropCandidate = null;
+        UpdateCropCandidatePreview();
+        if (IsInitialized) RefreshPropertiesBar();
+    }
+
+    private void CropConfirm_Click(object sender, RoutedEventArgs e) => ConfirmCropCandidate();
+    private void CropCancel_Click(object sender, RoutedEventArgs e)
+    {
+        ClearCropCandidate();
+        UpdateHint();
+    }
+
+    private void CropModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CropModeBox.SelectedItem is ComboBoxItem { Tag: string mode })
+            _cropMode = mode is "FullWidth" or "FullHeight" ? mode : "Free";
+    }
+
+    private void CropAuto_Click(object sender, RoutedEventArgs e)
+    {
+        using DrawingBitmap rendered = _doc.Render();
+        SetCropCandidate(AutoCropDetector.Detect(rendered));
+    }
+
+    private void ImageMenu_Click(object sender, RoutedEventArgs e)
+    {
+        CommitInlineText();
+        EndArrowBurst();
+        if (_doc.InTransaction) _doc.CommitTransaction();
+
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
+        DarkMenuRenderer.Apply(menu);
+        AddImageCommand(menu, "Editor_RotateClockwise", () => ApplyBaseTransform(() => _doc.RotateBase90(clockwise: true), refit: true));
+        AddImageCommand(menu, "Editor_RotateCounterClockwise", () => ApplyBaseTransform(() => _doc.RotateBase90(clockwise: false), refit: true));
+        AddImageCommand(menu, "Editor_FlipHorizontal", () => ApplyBaseTransform(() => _doc.FlipBase(horizontal: true, vertical: false), refit: false));
+        AddImageCommand(menu, "Editor_FlipVertical", () => ApplyBaseTransform(() => _doc.FlipBase(horizontal: false, vertical: true), refit: false));
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        AddImageCommand(menu, "Editor_EffectGrayscale", () => ApplyBaseTransform(() => _doc.ApplyBaseFilter("grayscale"), refit: false));
+        AddImageCommand(menu, "Editor_EffectInvert", () => ApplyBaseTransform(() => _doc.ApplyBaseFilter("invert"), refit: false));
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        AddImageCommand(menu, "Editor_Resize", OpenResizeDialog);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        AddImageCommand(menu, "Editor_AddBorder", ApplyBorderEffect);
+        AddImageCommand(menu, "Editor_AddDropShadow", ApplyDropShadowEffect);
+        AddImageCommand(menu, "Editor_AddTornEdges", ApplyTornEdgesEffect);
+
+        Point origin = ImageMenuButton.TranslatePoint(new Point(0, ImageMenuButton.ActualHeight), this);
+        Point screen = PointToScreen(origin);
+        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    }
+
+    private void ApplyBorderEffect()
+    {
+        AppSettings settings = _settings ?? new AppSettings();
+        var dialog = new ImageEffectOptionsWindow(ImageEffectKind.Border, settings, _doc) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        settings.EditorBorderWidth = dialog.BorderWidth;
+        settings.EditorBorderColor = dialog.BorderColorHex;
+        SaveImageEffectSettings();
+        try
+        {
+            ApplyBaseTransform(() => EditorImageEffectService.Apply(_doc, dialog.SelectedOptions!), refit: true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Could not apply the editor border effect", ex);
+            EditorStatusText.Text = ex.Message;
+        }
+    }
+
+    private void ApplyDropShadowEffect()
+    {
+        AppSettings settings = _settings ?? new AppSettings();
+        var dialog = new ImageEffectOptionsWindow(ImageEffectKind.DropShadow, settings, _doc) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        settings.EditorShadowOffsetX = dialog.ShadowOffsetX;
+        settings.EditorShadowOffsetY = dialog.ShadowOffsetY;
+        settings.EditorShadowBlurRadius = dialog.ShadowBlurRadius;
+        settings.EditorShadowDarknessPercent = dialog.ShadowDarknessPercent;
+        SaveImageEffectSettings();
+
+        try
+        {
+            ApplyBaseTransform(() => EditorImageEffectService.Apply(_doc, dialog.SelectedOptions!), refit: true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Could not apply the editor drop shadow effect", ex);
+            EditorStatusText.Text = ex.Message;
+        }
+    }
+
+    private void ApplyTornEdgesEffect()
+    {
+        AppSettings settings = _settings ?? new AppSettings();
+        var dialog = new ImageEffectOptionsWindow(ImageEffectKind.TornEdges, settings, _doc) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        settings.EditorTornToothHeight = dialog.TornToothHeight;
+        settings.EditorTornHorizontalRange = dialog.TornHorizontalRange;
+        settings.EditorTornVerticalRange = dialog.TornVerticalRange;
+        settings.EditorTornLeft = dialog.TornLeft;
+        settings.EditorTornRight = dialog.TornRight;
+        settings.EditorTornTop = dialog.TornTop;
+        settings.EditorTornBottom = dialog.TornBottom;
+        settings.EditorTornGenerateShadow = dialog.TornGenerateShadow;
+        SaveImageEffectSettings();
+
+        try
+        {
+            ApplyBaseTransform(() => EditorImageEffectService.Apply(_doc, dialog.SelectedOptions!), refit: false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Could not apply the editor torn edge effect", ex);
+            EditorStatusText.Text = ex.Message;
+        }
+    }
+
+    private void SaveImageEffectSettings()
+    {
+        if (_settings is null) return;
+        try { _settings.Save(); }
+        catch (Exception ex) { AppLog.Warn("Could not save editor effect preferences", ex); }
+    }
+
+    private static void AddImageCommand(Forms.ContextMenuStrip menu, string key, Action command)
+    {
+        var item = new Forms.ToolStripMenuItem(Localizer.Instance.Get(key));
+        item.Click += (_, _) => command();
+        menu.Items.Add(item);
+    }
+
+    private void ApplyBaseTransform(Func<bool> transform, bool refit)
+    {
+        if (!transform()) return;
+        if (refit) _viewport.ComputeBestFit(Overlay.ActualWidth, Overlay.ActualHeight, _doc.Width, _doc.Height);
+        AfterDocStateChanged();
+    }
+
+    private void OpenResizeDialog()
+    {
+        var dialog = new ResizeImageWindow(_doc.Width, _doc.Height) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            ApplyBaseTransform(() => _doc.ResizeBase(dialog.TargetWidth, dialog.TargetHeight), refit: true);
+    }
+
+    private void ConfirmCropCandidate()
+    {
+        if (_cropCandidate is not { } crop) return;
+        if (!_doc.Crop(crop.X, crop.Y, crop.Width, crop.Height))
+        {
+            ClearCropCandidate();
+            return;
+        }
+        _cropCandidate = null;
+        _selectedIds.Clear();
+        _viewport.ComputeBestFit(Overlay.ActualWidth, Overlay.ActualHeight, _doc.Width, _doc.Height);
+        AfterDocStateChanged();
+        UpdateHint();
     }
 
     private void UpdateSizeText()
@@ -775,13 +1322,15 @@ public partial class EditorWindow : Window
         {
             var style = StyleFor(AnnotationKind.StepLabel);
             float d = Math.Max(16f, style.FontSize * 1.8f);
-            int step = Math.Max(_nextStepNumber, _doc.Annotations.Where(a => a.Kind == AnnotationKind.StepLabel).Select(a => a.StepNumber).DefaultIfEmpty(0).Max() + 1);
+            int step = EditorUiRules.NextStepNumberFor(
+                _doc.Annotations.Where(a => a.Kind == AnnotationKind.StepLabel).Select(a => a.StepNumber),
+                _nextStepNumber, _stepStartExplicit);
             var label = CreateFromStyle(AnnotationKind.StepLabel, (int)Math.Round(imagePt.X - d / 2), (int)Math.Round(imagePt.Y - d / 2), (int)Math.Round(d), (int)Math.Round(d)) with
             {
                 Kind = AnnotationKind.StepLabel,
                 StepNumber = step
             };
-            _nextStepNumber = step + 1;
+            _nextStepNumber = EditorUiRules.NormalizeStepStart(step + 1);
             _doc.AddAnnotation(label);
             _selectedIds.Clear();
             _selectedIds.Add(label.Id);
@@ -1202,14 +1751,10 @@ public partial class EditorWindow : Window
 
         if (_tool == Tool.Crop)
         {
+            if (_cropMode == "FullWidth") { left = 0; width = _doc.Width; }
+            else if (_cropMode == "FullHeight") { top = 0; height = _doc.Height; }
             if (width < 2 || height < 2) return;
-            if (_doc.Crop(left, top, width, height))
-            {
-                _selectedIds.Clear();
-                _viewport.ComputeBestFit(Overlay.ActualWidth, Overlay.ActualHeight, _doc.Width, _doc.Height);
-                AfterDocStateChanged();
-                RefreshPropertiesBar();
-            }
+            SetCropCandidate(new DrawingRect(left, top, width, height));
             return;
         }
 
@@ -1284,6 +1829,7 @@ public partial class EditorWindow : Window
             Brush fill = _tool switch
             {
                 Tool.Highlight => HighlightPreviewFill,
+                Tool.Magnify => FaintAccentFill,
                 Tool.Blur or Tool.Pixelate or Tool.Crop => FaintAccentFill,
                 Tool.Blackout => BlackoutPreviewFill,
                 Tool.SpeechBubble => new SolidColorBrush(Color.FromArgb(0x44, 255, 255, 255)),
@@ -1332,12 +1878,6 @@ public partial class EditorWindow : Window
             RefreshPropertiesBar();
         }
 
-        if (_selectedIds.Count == 0)
-        {
-            e.Handled = true;
-            return;
-        }
-
         var loc = Localizer.Instance;
         var menu = CreateDarkContextMenu();
         void AddItem(string header, Action action, bool enabled = true)
@@ -1347,22 +1887,199 @@ public partial class EditorWindow : Window
             menu.Items.Add(item);
         }
 
-        AddItem(loc.Get("ZOrder_BringToFront") + "  (Home)", () => { _doc.BringToFront(_selectedIds); AfterDocStateChanged(); });
-        AddItem(loc.Get("ZOrder_BringForward") + "  (PgUp)", () => { _doc.BringForward(_selectedIds); AfterDocStateChanged(); });
-        AddItem(loc.Get("ZOrder_SendBackward") + "  (PgDn)", () => { _doc.SendBackward(_selectedIds); AfterDocStateChanged(); });
-        AddItem(loc.Get("ZOrder_SendToBack") + "  (End)", () => { _doc.SendToBack(_selectedIds); AfterDocStateChanged(); });
+        bool hasSelection = _selectedIds.Count > 0;
+        AddItem(loc.Get("ZOrder_BringToFront") + "  (Home)", () => { _doc.BringToFront(_selectedIds); AfterDocStateChanged(); }, hasSelection);
+        AddItem(loc.Get("ZOrder_BringForward") + "  (PgUp)", () => { _doc.BringForward(_selectedIds); AfterDocStateChanged(); }, hasSelection);
+        AddItem(loc.Get("ZOrder_SendBackward") + "  (PgDn)", () => { _doc.SendBackward(_selectedIds); AfterDocStateChanged(); }, hasSelection);
+        AddItem(loc.Get("ZOrder_SendToBack") + "  (End)", () => { _doc.SendToBack(_selectedIds); AfterDocStateChanged(); }, hasSelection);
         menu.Items.Add(new Separator());
         bool singleText = _selectedIds.Count == 1 && FindAnnotation(_selectedIds[0]) is { IsTextual: true };
         AddItem(loc.Get("Object_EditText"), () =>
         {
             if (_selectedIds.Count == 1) BeginInlineTextEdit(_selectedIds[0]);
         }, singleText);
-        AddItem(loc.Get("Action_Duplicate") + "  (Ctrl+D)", DuplicateSelected);
-        AddItem(loc.Get("Recent_DeleteToolTip") + "  (Del)", DeleteSelected);
+        AddItem(loc.Get("Editor_RotateObjectsCw") + "  (Ctrl+.)", () => RotateSelectedBy(90), hasSelection);
+        AddItem(loc.Get("Editor_RotateObjectsCcw") + "  (Ctrl+,)", () => RotateSelectedBy(-90), hasSelection);
+        AddItem(loc.Get("Template_SaveSelection"), SaveSelectionAsTemplate, hasSelection);
+        var insertTemplateItem = new MenuItem { Header = loc.Get("Template_Insert"), Foreground = FindResource("Text") as Brush };
+        IReadOnlyList<string> templateFiles = AnnotationTemplateService.ListFiles();
+        if (templateFiles.Count == 0)
+        {
+            insertTemplateItem.Items.Add(new MenuItem
+            {
+                Header = loc.Get("Template_NoTemplates"),
+                IsEnabled = false,
+                Foreground = FindResource("Muted") as Brush
+            });
+        }
+        else
+        {
+            const int maxListedTemplates = 24;
+            var iconTargets = new List<(string Path, Image Icon)>();
+            foreach (string templatePath in templateFiles.Take(maxListedTemplates))
+            {
+                var iconImage = new Image
+                {
+                    Width = 32,
+                    Height = 20,
+                    Stretch = Stretch.Uniform,
+                    SnapsToDevicePixels = true
+                };
+                var templateItem = new MenuItem
+                {
+                    Header = IoPath.GetFileNameWithoutExtension(templatePath),
+                    Icon = iconImage,
+                    Foreground = FindResource("Text") as Brush
+                };
+                string capturedPath = templatePath;
+                templateItem.ToolTip = loc.Get("Template_ItemTooltip");
+                templateItem.Click += (_, _) => InsertAnnotationTemplate(capturedPath);
+                templateItem.PreviewMouseRightButtonDown += (_, args) =>
+                {
+                    args.Handled = true;
+                    menu.IsOpen = false;
+                    DeleteAnnotationTemplate(capturedPath);
+                };
+                templateItem.KeyDown += (_, args) =>
+                {
+                    if (args.Key == Key.Delete)
+                    {
+                        args.Handled = true;
+                        menu.IsOpen = false;
+                        DeleteAnnotationTemplate(capturedPath);
+                    }
+                };
+
+                insertTemplateItem.Items.Add(templateItem);
+                iconTargets.Add((templatePath, iconImage));
+            }
+            if (templateFiles.Count > maxListedTemplates)
+            {
+                insertTemplateItem.Items.Add(new MenuItem
+                {
+                    Header = loc.Format("Template_MoreInFolder", templateFiles.Count - maxListedTemplates),
+                    IsEnabled = false,
+                    Foreground = FindResource("Muted") as Brush
+                });
+            }
+            _ = PopulateTemplateIconsAsync(iconTargets);
+        }
+        insertTemplateItem.Items.Add(new Separator());
+        var openFolderItem = new MenuItem { Header = loc.Get("Template_OpenFolder"), Foreground = FindResource("Text") as Brush };
+        openFolderItem.Click += (_, _) => OpenTemplatesFolder();
+        insertTemplateItem.Items.Add(openFolderItem);
+        menu.Items.Add(insertTemplateItem);
+        AddItem(loc.Get("Action_Duplicate") + "  (Ctrl+D)", DuplicateSelected, hasSelection);
+        AddItem(loc.Get("Recent_DeleteToolTip") + "  (Del)", DeleteSelected, hasSelection);
 
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
         e.Handled = true;
+    }
+
+    private void SaveSelectionAsTemplate()
+    {
+        List<Annotation> annotations = _doc.Annotations.Where(annotation => _selectedIds.Contains(annotation.Id)).ToList();
+        if (annotations.Count == 0) return;
+        var prompt = new TextPromptWindow(
+            Localizer.Instance.Get("Template_NameTitle"),
+            Localizer.Instance.Get("Template_NameHint"),
+            Localizer.Instance.Get("Template_NameConfirm")) { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+        try
+        {
+            string path = AnnotationTemplateService.Save(prompt.EnteredText, _doc, annotations);
+            EditorStatusText.Text = Localizer.Instance.Format("Template_Saved", IoPath.GetFileNameWithoutExtension(path));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Annotation template save failed: " + ex.Message);
+            MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void InsertAnnotationTemplate(string path)
+    {
+        try
+        {
+            CommitInlineText();
+            EndArrowBurst();
+            if (_doc.InTransaction) _doc.CommitTransaction();
+            AnnotationTemplateData template = AnnotationTemplateService.Load(path);
+            double sx = (double)_doc.Width / template.ReferenceWidth;
+            double sy = (double)_doc.Height / template.ReferenceHeight;
+            List<Annotation> scaled = template.Annotations
+                .Select(annotation => AnnotationTemplateService.ScaleAndOffset(annotation, sx, sy, 0, 0))
+                .ToList();
+            List<Guid> insertedIds = _doc.AddAnnotationsWithImages(scaled, template.Images);
+            _selectedIds.Clear();
+            _selectedIds.AddRange(insertedIds);
+            AfterDocStateChanged();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Annotation template load failed for '{path}': {ex.Message}");
+            MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task PopulateTemplateIconsAsync(List<(string Path, Image Icon)> targets)
+    {
+        foreach ((string path, Image icon) in targets)
+        {
+            byte[]? png = await Task.Run(() => AnnotationTemplateService.GetThumbnailPng(path)).ConfigureAwait(true);
+            if (png is null || icon.Source is not null) continue;
+            try
+            {
+                using var stream = new MemoryStream(png, writable: false);
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.StreamSource = stream;
+                bitmap.EndInit();
+                bitmap.Freeze();
+                icon.Source = bitmap;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Template thumbnail decode failed: " + ex.Message);
+            }
+        }
+    }
+
+    private void OpenTemplatesFolder()
+    {
+        try
+        {
+            string dir = AnnotationTemplateService.TemplateDirectory;
+            IoPath.GetFullPath(dir);
+            Directory.CreateDirectory(dir);
+            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            psi.ArgumentList.Add(dir);
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to open templates folder: " + ex.Message);
+        }
+    }
+
+    private void DeleteAnnotationTemplate(string path)
+    {
+        string name = IoPath.GetFileNameWithoutExtension(path);
+        if (MessageBox.Show(this, Localizer.Instance.Format("Template_DeleteConfirm", name),
+                Localizer.Instance.Get("Template_Delete"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+            EditorStatusText.Text = Localizer.Instance.Format("Template_Deleted", name);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to delete annotation template: " + ex.Message);
+            MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private static ContextMenu CreateDarkContextMenu() => new()
@@ -1515,7 +2232,16 @@ public partial class EditorWindow : Window
         _ = CurrentEffectiveContextToolKindAnnotation(out AnnotationKind? kind);
         contextKindForBar = kind;
 
-        if (kind is null && _tool is Tool.Select or Tool.Crop)
+        if (kind is null && _tool == Tool.Crop)
+        {
+            CropActionGroup.Visibility = _cropCandidate.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            PropertiesBar.Visibility = _cropCandidate.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            LineColorGroup.Visibility = FillGroup.Visibility = StrokeGroup.Visibility = ArrowHeadGroup.Visibility = Visibility.Collapsed;
+            ShadowGroup.Visibility = FontGroup.Visibility = TextBgGroup.Visibility = BlurGroup.Visibility = PixelGroup.Visibility = Visibility.Collapsed;
+            HighlightModeGroup.Visibility = MagnificationGroup.Visibility = StepStartGroup.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (kind is null && _tool == Tool.Select)
         {
             PropertiesBar.Visibility = Visibility.Collapsed;
             return;
@@ -1528,6 +2254,7 @@ public partial class EditorWindow : Window
         bool mixedFill = selected.Count > 1 && selected.Select(s => s.FillColor.ToLowerInvariant()).Distinct().Count() > 1;
 
         PropertiesBar.Visibility = Visibility.Visible;
+        CropActionGroup.Visibility = Visibility.Collapsed;
         bool isText = kind is AnnotationKind.Text or AnnotationKind.SpeechBubble;
         bool isShape = kind is AnnotationKind.Rectangle or AnnotationKind.Ellipse or AnnotationKind.SpeechBubble
             or AnnotationKind.StepLabel or AnnotationKind.Highlight;
@@ -1544,6 +2271,9 @@ public partial class EditorWindow : Window
         TextBgGroup.Visibility = kind == AnnotationKind.Text ? Visibility.Visible : Visibility.Collapsed;
         BlurGroup.Visibility = kind == AnnotationKind.Blur ? Visibility.Visible : Visibility.Collapsed;
         PixelGroup.Visibility = kind == AnnotationKind.Pixelate ? Visibility.Visible : Visibility.Collapsed;
+        HighlightModeGroup.Visibility = kind == AnnotationKind.Highlight ? Visibility.Visible : Visibility.Collapsed;
+        MagnificationGroup.Visibility = kind == AnnotationKind.Magnify ? Visibility.Visible : Visibility.Collapsed;
+        StepStartGroup.Visibility = kind == AnnotationKind.StepLabel ? Visibility.Visible : Visibility.Collapsed;
 
         _propSync = true;
         try
@@ -1562,6 +2292,9 @@ public partial class EditorWindow : Window
             FillColorHexText.Text = mixedFill ? "···" : fc.A == 0 ? "Transparent" : ColorParser.ToHex(fc, true);
 
             StrokeStepper.Value = Math.Clamp(representative?.StrokeWidth ?? StyleFor(kind.Value).StrokeWidth, 1, 30);
+            StepStartStepper.Value = EditorUiRules.NextStepNumberFor(
+                _doc.Annotations.Where(a => a.Kind == AnnotationKind.StepLabel).Select(a => a.StepNumber),
+                _nextStepNumber, _stepStartExplicit);
 
             string arrowStyle = representative?.ArrowHeadStyle ?? StyleFor(kind.Value).ArrowHeadStyle;
             foreach (ComboBoxItem item in ArrowHeadBox.Items)
@@ -1595,6 +2328,14 @@ public partial class EditorWindow : Window
             double pixVal = representative?.PixelSize ?? (representative is { } pr ? Math.Clamp(Math.Min(pr.Width, pr.Height) / 8, 8, 28) : 12);
             PixelSizeSlider.Value = Math.Clamp(pixVal, 2, 60);
             PixelSizeText.Text = ((int)PixelSizeSlider.Value).ToString();
+
+            string highlightMode = EditorToolStyle.NormalizeHighlightMode(representative?.HighlightMode ?? StyleFor(kind.Value).HighlightMode);
+            HighlightModeBox.SelectedItem = HighlightModeBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, highlightMode, StringComparison.OrdinalIgnoreCase));
+
+            double magnification = representative?.MagnificationFactor ?? StyleFor(kind.Value).MagnificationFactor;
+            MagnificationSlider.Value = Math.Clamp(magnification, 1.25, 5.0);
+            MagnificationText.Text = $"{MagnificationSlider.Value:0.##}×";
         }
         finally { _propSync = false; }
     }
@@ -1747,6 +2488,21 @@ public partial class EditorWindow : Window
         MutateSelectionAndStyle(a => a with { PixelSize = px }, s => s);
     }
 
+    private void HighlightModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_propSync || HighlightModeBox.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+        mode = EditorToolStyle.NormalizeHighlightMode(mode);
+        MutateSelectionAndStyle(a => a with { HighlightMode = mode }, s => { s.HighlightMode = mode; return s; });
+    }
+
+    private void MagnificationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_propSync) return;
+        double factor = Math.Clamp(e.NewValue, 1.25, 5.0);
+        MagnificationText.Text = $"{factor:0.##}×";
+        MutateSelectionAndStyle(a => a with { MagnificationFactor = factor }, s => { s.MagnificationFactor = factor; return s; });
+    }
+
     // ----- Keyboard shortcuts, clipboard, Z-order, arrow burst coalescing -----
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1779,6 +2535,18 @@ public partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
+        if (ctrl && e.Key == Key.P)
+        {
+            _ = RunDestinationFromEditorAsync("print");
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && mods.HasFlag(ModifierKeys.Shift) && e.Key == Key.S)
+        {
+            SaveProject_Click(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (ctrl && e.Key == Key.S)
         {
             CommitInlineText();
@@ -1799,6 +2567,18 @@ public partial class EditorWindow : Window
         if (ctrl && e.Key == Key.D)
         {
             DuplicateSelected();
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && (e.Key == Key.OemPeriod || e.Key == Key.OemComma))
+        {
+            RotateSelectedBy(e.Key == Key.OemPeriod ? 90 : -90);
+            e.Handled = true;
+            return;
+        }
+        if (ctrl && mods.HasFlag(ModifierKeys.Shift) && e.Key == Key.R)
+        {
+            RedactText_Click(sender, e);
             e.Handled = true;
             return;
         }
@@ -1874,10 +2654,17 @@ public partial class EditorWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (_cropCandidate.HasValue) { ClearCropCandidate(); UpdateHint(); return; }
             if (_gesture != GestureKind.None || _dragging) { CancelActiveGesture(commitInstead: false); return; }
             if (_selectedIds.Count > 0) { _selectedIds.Clear(); RedrawSelectionVisuals(); RefreshPropertiesBar(); return; }
             if (_tool != Tool.Select) { SelectToolViaShortcut(); return; }
             ConfirmCloseIfDirty();
+        }
+        if (e.Key == Key.Enter && _cropCandidate.HasValue)
+        {
+            e.Handled = true;
+            ConfirmCropCandidate();
+            return;
         }
     }
 
@@ -1991,7 +2778,7 @@ public partial class EditorWindow : Window
         if (_doc.InTransaction) _doc.CommitTransaction();
 
         var settings = _settings ?? new AppSettings();
-        string[] exportOrder = ["save_direct", "save_as", "copy_image", "copy_ocr", "upload", "copy_path"];
+        List<string> exportOrder = DestinationCatalog.BuildEditorOrder(settings);
         byte[]? png = _previewPngBytes;
         int w = _doc.Width, h = _doc.Height;
         if (png is null)
@@ -2016,18 +2803,33 @@ public partial class EditorWindow : Window
             string id = handler.Id;
             var item = new MenuItem
             {
-                Header = $"{DestinationCatalog.ShortGlyphFor(id)}  {DestinationCatalog.LabelFor(id)}",
+                Header = $"{DestinationCatalog.ShortGlyphFor(id)}  {DestinationCatalog.LabelFor(id, settings)}",
                 Foreground = FindResource("Text") as Brush
             };
             item.Click += async (_, _) => await RunDestinationFromEditorAsync(id);
             menu.Items.Add(item);
         }
 
-        if (menu.Items.Count == 0)
+        if (available.Count == 0)
         {
-            var empty = new MenuItem { Header = Localizer.Instance.Get("Editor_NoDestinationsAvailable"), IsEnabled = false };
+            var empty = new MenuItem { Header = Localizer.Instance.Get("Editor_NoDestinationsAvailable"), IsEnabled = false, Foreground = FindResource("Muted") as Brush };
             menu.Items.Add(empty);
         }
+
+        menu.Items.Add(new Separator());
+        var openOnceItem = new MenuItem
+        {
+            Header = Localizer.Instance.Get("Editor_OpenInExternalApp"),
+            Foreground = FindResource("Text") as Brush
+        };
+        openOnceItem.Click += async (_, _) =>
+        {
+            using DrawingBitmap bmp = _doc.Render();
+            byte[] currentPng = ScreenCapture.ToPng(bmp);
+            bool opened = await ExternalCommandDestinationHandler.OpenOnceInChosenAppAsync(currentPng, this);
+            if (opened) EditorStatusText.Text = Localizer.Instance.Get("ExtCmd_OpenedInApp");
+        };
+        menu.Items.Add(openOnceItem);
 
         menu.PlacementTarget = sender as UIElement;
         menu.Placement = PlacementMode.Bottom;
@@ -2060,7 +2862,7 @@ public partial class EditorWindow : Window
             DestinationDispatchSummary summary = await dispatcher.RunAsync(settings, ctx, [id]);
             EditorStatusText.Text = summary.Errors.Count > 0
                 ? string.Join(" · ", summary.Errors)
-                : summary.LastMessage ?? DestinationCatalog.LabelFor(id);
+                : summary.LastMessage ?? DestinationCatalog.LabelFor(id, settings);
         }
         catch (Exception ex)
         {
@@ -2078,6 +2880,8 @@ public partial class EditorWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _arrowBurstTimer.Stop();
+        try { _localOcr?.Dispose(); } catch { }
+        _localOcr = null;
         if (_settings is not null)
         {
             try
@@ -2087,7 +2891,7 @@ public partial class EditorWindow : Window
                     if (Enum.TryParse<AnnotationKind>(key, out var kind) && _toolStyles.TryGetValue(key, out var style))
                         EditorStyleStore.SetStyle(_settings, kind, style);
                 }
-                if (_dirtyStyleKinds.Count > 0) _settings.Save();
+                if (_dirtyStyleKinds.Count > 0 || _stepStartDirty) _settings.Save();
             }
             catch (Exception ex)
             {

@@ -19,6 +19,7 @@ public sealed class EditorToolStyle
     public string TextHAlign { get; set; } = "Near";
     public string TextVAlign { get; set; } = "Near";
     public string HighlightMode { get; set; } = "Area";
+    public double MagnificationFactor { get; set; } = 2.0;
 
     public EditorToolStyle Clone() => (EditorToolStyle)MemberwiseClone();
 
@@ -72,9 +73,19 @@ public sealed class EditorToolStyle
             TextBackgroundColor = string.IsNullOrWhiteSpace(style.TextBackgroundColor) ? "#96000000" : style.TextBackgroundColor,
             TextHAlign = style.TextHAlign is "Near" or "Center" or "Far" ? style.TextHAlign : "Near",
             TextVAlign = style.TextVAlign is "Near" or "Center" or "Far" ? style.TextVAlign : "Near",
-            HighlightMode = string.IsNullOrWhiteSpace(style.HighlightMode) ? "Area" : style.HighlightMode
+            HighlightMode = NormalizeHighlightMode(style.HighlightMode),
+            MagnificationFactor = double.IsFinite(style.MagnificationFactor) ? Math.Clamp(style.MagnificationFactor, 1.25, 5.0) : 2.0
         };
     }
+
+    public static string NormalizeHighlightMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        "area" => "Area",
+        "text" => "Text",
+        "grayscale" => "Grayscale",
+        "spotlight" => "Spotlight",
+        _ => "Area"
+    };
 
     public static EditorToolStyle FromAnnotation(Annotation a) => Sanitize(new EditorToolStyle
     {
@@ -91,7 +102,8 @@ public sealed class EditorToolStyle
         TextBackgroundColor = a.TextBackgroundColor,
         TextHAlign = a.TextHAlign,
         TextVAlign = a.TextVAlign,
-        HighlightMode = a.HighlightMode
+        HighlightMode = a.HighlightMode,
+        MagnificationFactor = a.MagnificationFactor
     }, a.StrokeWidth, a.FontSize);
 
     public Annotation ApplyTo(Annotation target) => target with
@@ -109,7 +121,8 @@ public sealed class EditorToolStyle
         TextBackgroundColor = TextBackgroundColor,
         TextHAlign = TextHAlign,
         TextVAlign = TextVAlign,
-        HighlightMode = HighlightMode
+        HighlightMode = HighlightMode,
+        MagnificationFactor = MagnificationFactor
     };
 }
 

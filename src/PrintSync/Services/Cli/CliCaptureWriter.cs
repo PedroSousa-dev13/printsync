@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.IO;
 using PrintSync.Services.Export;
+using PrintSync.Services.Integrations;
 
 namespace PrintSync.Services.Cli;
 
@@ -21,13 +22,16 @@ public sealed record CliCaptureWriteResult(
 /// </summary>
 public static class CliCaptureWriter
 {
-    public static ExportFormat ResolveFormat(string? outputPath, AppSettings settings)
+    public static ExportFormat ResolveFormat(string? outputPath, AppSettings settings, string? explicitFormat = null)
     {
+        if (!string.IsNullOrWhiteSpace(explicitFormat)) return ImageEncoder.Parse(explicitFormat);
         if (!string.IsNullOrWhiteSpace(outputPath))
         {
             string ext = Path.GetExtension(outputPath).ToLowerInvariant();
             if (ext is ".jpg" or ".jpeg") return ExportFormat.Jpeg;
             if (ext == ".webp") return ExportFormat.Webp;
+            if (ext == ".bmp") return ExportFormat.Bmp;
+            if (ext is ".tif" or ".tiff") return ExportFormat.Tiff;
             if (ext == ".png") return ExportFormat.Png;
         }
         return ImageEncoder.Parse(settings.ExportFormat);
@@ -35,7 +39,7 @@ public static class CliCaptureWriter
 
     public static CliCaptureWriteResult Write(Bitmap bitmap, CliOptions options, AppSettings settings, string? exportsDirectory = null)
     {
-        ExportFormat format = ResolveFormat(options.OutputPath, settings);
+        ExportFormat format = ResolveFormat(options.OutputPath, settings, options.Format);
         string extension = ImageEncoder.Extension(format);
         string fullPath;
 
@@ -49,7 +53,7 @@ public static class CliCaptureWriter
         {
             string name = settings.BuildFileName(DateTime.Now, advanceCounter: false) + "." + extension;
             string targetDir = string.IsNullOrWhiteSpace(exportsDirectory)
-                ? Path.Combine(AppSettings.DataDirectory, "Exports")
+                ? settings.EffectiveOutputDirectory
                 : exportsDirectory;
             fullPath = Path.GetFullPath(Path.Combine(targetDir, name));
         }
@@ -59,7 +63,10 @@ public static class CliCaptureWriter
             return new CliCaptureWriteResult(false, 3, fullPath, format, "file_exists");
         }
 
-        byte[] bytes = ImageEncoder.Encode(ScreenCapture.ToPng(bitmap), format);
+        ImageEncodeOptions encodeOptions = ImageEncodeOptions.FromSettings(settings);
+        if (options.Quality is int quality)
+            encodeOptions = encodeOptions with { JpegQuality = Math.Clamp(quality, 1, 100), WebpQuality = Math.Clamp(quality, 1, 100) };
+        byte[] bytes = ImageEncoder.Encode(ScreenCapture.ToPng(bitmap), format, encodeOptions, new ProcessRunner());
         string? dir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         File.WriteAllBytes(fullPath, bytes);

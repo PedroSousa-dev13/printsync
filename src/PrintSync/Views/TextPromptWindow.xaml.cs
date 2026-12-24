@@ -22,6 +22,16 @@ public partial class TextPromptWindow : Window
         };
     }
 
+    public TextPromptWindow(string heading, string subtitle, string confirmText, string initialText = "")
+        : this()
+    {
+        Title = heading;
+        PromptHeading.Text = heading;
+        PromptSubtitle.Text = subtitle;
+        PromptConfirmButton.Content = confirmText;
+        InputBox.Text = initialText;
+    }
+
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
         string text = InputBox.Text.Trim();

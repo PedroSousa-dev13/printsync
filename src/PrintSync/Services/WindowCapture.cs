@@ -88,6 +88,9 @@ public static class WindowCapture
 
     public static bool IsWindowMinimized(IntPtr hWnd) => hWnd != IntPtr.Zero && IsIconic(hWnd);
 
+    /// <summary>True when the handle still refers to an existing top-level window.</summary>
+    public static bool IsWindowAlive(IntPtr hWnd) => hWnd != IntPtr.Zero && IsWindow(hWnd);
+
     /// <summary>Returns visible top-level windows in z-order (topmost first).</summary>
     public static List<WindowInfo> GetWindows()
     {

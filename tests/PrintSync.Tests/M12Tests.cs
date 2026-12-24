@@ -17,6 +17,7 @@ public sealed class M12IsolatedStaticCollection
 {
 }
 
+[Collection("M12IsolatedStatic")]
 public sealed class M12Tests : IDisposable
 {
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "PrintSync.M12.Tests." + Guid.NewGuid().ToString("N"));
@@ -198,10 +199,11 @@ public sealed class M12Tests : IDisposable
     }
 
     [Fact]
-    public void DestinationCatalog_HasSevenCoreIdsInExpectedPickerOrder()
+    public void DestinationCatalog_HasCoreIdsInExpectedPickerOrder()
     {
-        Assert.Equal(7, DestinationCatalog.PickerOrder.Length);
+        Assert.Equal(8, DestinationCatalog.PickerOrder.Length);
         Assert.Equal("open_editor", DestinationCatalog.PickerOrder[0]);
+        Assert.Contains("print", DestinationCatalog.PickerOrder);
         Assert.All(AppSettings.KnownPostDestinationIds, id => Assert.Contains(id, DestinationCatalog.PickerOrder));
     }
 
@@ -635,7 +637,8 @@ public sealed class M12Tests : IDisposable
         Assert.Equal("context_menu", AppSettings.NormalizeTrayAction("CONTEXT_MENU", "none"));
         Assert.Equal("open_last_in_explorer", AppSettings.NormalizeTrayAction("open_last_in_explorer", "none"));
         Assert.Equal("none", AppSettings.NormalizeTrayAction("bogus", "none"));
-        Assert.Equal(11, AppSettings.SupportedTrayActions.Length);
+        Assert.Equal(12, AppSettings.SupportedTrayActions.Length);
+        Assert.Contains("capture_text_mode", AppSettings.SupportedTrayActions);
         Assert.Equal("picker", AppSettings.NormalizePostCaptureMode("PICKER"));
         Assert.Equal("preview", AppSettings.NormalizePostCaptureMode("unknown"));
         Assert.Equal(["save_direct", "copy_image"],

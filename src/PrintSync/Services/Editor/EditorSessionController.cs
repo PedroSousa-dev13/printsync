@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 
 namespace PrintSync.Services.Editor;
 
@@ -8,6 +9,8 @@ public interface IEditorCaptureStore
     CaptureRecord Add(byte[] pngBytes, int width, int height, string mode, string title);
     bool UpdatePng(long id, byte[] png, int width, int height, bool clearOcrText = false);
     CaptureRecord? GetById(long id);
+    bool MarkEditableProjectSaved(long id, long imageRevision) => true;
+    void InvalidateEditableProject(long id) { }
 }
 
 /// <summary>Adapts the real SQLite <see cref="HistoryStore"/> to <see cref="IEditorCaptureStore"/>.</summary>
@@ -20,12 +23,29 @@ public sealed class HistoryEditorCaptureStore(HistoryStore store) : IEditorCaptu
         store.UpdatePng(id, png, width, height, clearOcrText);
 
     public CaptureRecord? GetById(long id) => store.GetById(id);
+
+    public bool MarkEditableProjectSaved(long id, long imageRevision) => store.MarkEditableProjectSaved(id, imageRevision);
+
+    public void InvalidateEditableProject(long id) => store.InvalidateEditableProject(id);
 }
 
 /// <summary>Optional hook for saving editable sidecar files (M14 .psync projects).</summary>
 public interface IEditorProjectSidecarStore
 {
     void SaveSidecar(string recordFilePath, byte[] png, IReadOnlyList<Annotation> annotations);
+
+    /// <summary>Persists the complete editable document when the implementation supports project files.</summary>
+    void SaveSidecar(string recordFilePath, EditorDocument document)
+    {
+        using Bitmap rendered = document.Render();
+        using var stream = new MemoryStream();
+        rendered.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+        SaveSidecar(recordFilePath, stream.ToArray(), document.Annotations);
+    }
+
+    /// <summary>Persists an editable document and associates it with the rendered Library PNG.</summary>
+    void SaveSidecar(string recordFilePath, byte[] png, EditorDocument document) =>
+        SaveSidecar(recordFilePath, document);
 }
 
 public enum EditorCloseChoice { Save, Discard, ContinueEditing }
@@ -68,7 +88,7 @@ public sealed class EditorSessionController
     public CaptureRecord? CurrentRecord { get; private set; }
 
     /// <summary>Saves to the current Library record (creating it once if needed, then updating in place).</summary>
-    public EditorSaveResult Save(byte[] png, int width, int height, IReadOnlyList<Annotation>? annotations = null)
+    public EditorSaveResult Save(byte[] png, int width, int height, IReadOnlyList<Annotation>? annotations = null, EditorDocument? document = null)
     {
         ValidateArgs(png, width, height);
         bool clearOcr = _clearOcrTextProvider?.Invoke() ?? false;
@@ -79,35 +99,36 @@ public sealed class EditorSessionController
         {
             CaptureRecord created = _store.Add(png, width, height, _mode, _title);
             CurrentRecord = created;
-            string? err1 = TrySaveSidecar(created, png, annotations);
+            string? err1 = TrySaveSidecar(created, png, annotations, document);
+            created = RefreshRecord(created);
             return new EditorSaveResult(created, CreatedNew: true, UpdatedExisting: false, err1);
         }
 
         long id = CurrentRecord!.Id;
-        _store.UpdatePng(id, png, width, height, clearOcr);
-        CaptureRecord updated = _store.GetById(id) ?? new CaptureRecord
+        if (!_store.UpdatePng(id, png, width, height, clearOcr))
         {
-            Id = CurrentRecord.Id,
-            Timestamp = CurrentRecord.Timestamp,
-            FilePath = CurrentRecord.FilePath,
-            Mode = CurrentRecord.Mode,
-            Title = CurrentRecord.Title,
-            OcrText = CurrentRecord.OcrText,
-            Width = width,
-            Height = height
-        };
+            if (_store.GetById(id) is not null)
+                throw new IOException("The existing Library capture could not be updated.");
+            return CreateReplacement(png, width, height, annotations, document);
+        }
+
+        CaptureRecord? updated = _store.GetById(id);
+        if (updated is null)
+            return CreateReplacement(png, width, height, annotations, document);
         CurrentRecord = updated;
-        string? err2 = TrySaveSidecar(updated, png, annotations);
+        string? err2 = TrySaveSidecar(updated, png, annotations, document);
+        updated = RefreshRecord(updated);
         return new EditorSaveResult(updated, CreatedNew: false, UpdatedExisting: true, err2);
     }
 
     /// <summary>Always creates a brand-new Library record and makes it the current target for later Saves.</summary>
-    public EditorSaveResult SaveAsNew(byte[] png, int width, int height, IReadOnlyList<Annotation>? annotations = null)
+    public EditorSaveResult SaveAsNew(byte[] png, int width, int height, IReadOnlyList<Annotation>? annotations = null, EditorDocument? document = null)
     {
         ValidateArgs(png, width, height);
         CaptureRecord created = _store.Add(png, width, height, _mode, _title);
         CurrentRecord = created;
-        string? err = TrySaveSidecar(created, png, annotations);
+        string? err = TrySaveSidecar(created, png, annotations, document);
+        created = RefreshRecord(created);
         return new EditorSaveResult(created, CreatedNew: true, UpdatedExisting: false, err);
     }
 
@@ -118,18 +139,39 @@ public sealed class EditorSessionController
         _ => EditorCloseAction.StayOpen
     };
 
-    private string? TrySaveSidecar(CaptureRecord record, byte[] png, IReadOnlyList<Annotation>? annotations)
+    private string? TrySaveSidecar(CaptureRecord record, byte[] png, IReadOnlyList<Annotation>? annotations, EditorDocument? document)
     {
         if (_sidecarStore is null) return null;
         try
         {
-            _sidecarStore.SaveSidecar(record.FilePath, png, annotations ?? Array.Empty<Annotation>());
+            if (document is not null) _sidecarStore.SaveSidecar(record.FilePath, png, document);
+            else _sidecarStore.SaveSidecar(record.FilePath, png, annotations ?? Array.Empty<Annotation>());
+            if (!_store.MarkEditableProjectSaved(record.Id, record.ImageRevision))
+                throw new IOException("The Library image changed while its editable project was being saved.");
             return null;
         }
         catch (Exception ex)
         {
+            try { _store.InvalidateEditableProject(record.Id); } catch { }
             return ex.Message; // sidecar failure never loses the rendered PNG save
         }
+    }
+
+    private EditorSaveResult CreateReplacement(byte[] png, int width, int height, IReadOnlyList<Annotation>? annotations, EditorDocument? document)
+    {
+        CaptureRecord created = _store.Add(png, width, height, _mode, _title);
+        CurrentRecord = created;
+        string? error = TrySaveSidecar(created, png, annotations, document);
+        created = RefreshRecord(created);
+        return new EditorSaveResult(created, CreatedNew: true, UpdatedExisting: false, error);
+    }
+
+    private CaptureRecord RefreshRecord(CaptureRecord fallback)
+    {
+        CaptureRecord current = _store.GetById(fallback.Id)
+            ?? throw new IOException("The Library capture was removed while it was being saved. Try saving again.");
+        CurrentRecord = current;
+        return current;
     }
 
     private static void ValidateArgs(byte[] png, int width, int height)

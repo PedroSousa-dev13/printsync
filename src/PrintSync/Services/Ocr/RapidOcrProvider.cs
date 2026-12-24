@@ -36,20 +36,46 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
             using SKBitmap bitmap = SKBitmap.Decode(pngBytes)
                 ?? throw new InvalidOperationException("Could not decode the image for OCR.");
             cancellationToken.ThrowIfCancellationRequested();
+            int imageWidth = bitmap.Width, imageHeight = bitmap.Height;
             RapidResult result = engine.Detect(bitmap, Options);
             cancellationToken.ThrowIfCancellationRequested();
 
             var lines = new List<string>();
+            var blocks = new List<OcrBlock>();
             if (result.TextBlocks is not null)
             {
                 foreach (var block in result.TextBlocks)
                 {
-                    if (!string.IsNullOrWhiteSpace(block.Text)) lines.Add(block.Text.Trim());
+                    string line = block.Text?.Trim() ?? "";
+                    if (line.Length == 0) continue;
+                    lines.Add(line);
+
+                    SKPointI[] points = block.BoxPoints;
+                    if (points is { Length: > 0 })
+                    {
+                        int minX = points.Min(p => p.X);
+                        int minY = points.Min(p => p.Y);
+                        int maxX = points.Max(p => p.X);
+                        int maxY = points.Max(p => p.Y);
+                        blocks.Add(new OcrBlock
+                        {
+                            Text = line,
+                            X = minX,
+                            Y = minY,
+                            Width = Math.Max(0, maxX - minX),
+                            Height = Math.Max(0, maxY - minY),
+                            Confidence = double.IsFinite(block.BoxScore) ? Math.Clamp(block.BoxScore, 0, 1) : null
+                        });
+                    }
+                    else
+                    {
+                        blocks.Add(new OcrBlock { Text = line });
+                    }
                 }
             }
 
             string text = lines.Count > 0 ? string.Join(Environment.NewLine, lines) : (result.StrRes ?? "").Trim();
-            return new OcrResult { Text = text, Lines = lines, ProviderName = Name };
+            return new OcrResult { Text = text, Lines = lines, Blocks = blocks, ImageWidth = imageWidth, ImageHeight = imageHeight, ProviderName = Name };
         }, cancellationToken);
     }
 

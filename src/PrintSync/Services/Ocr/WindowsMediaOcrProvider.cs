@@ -34,9 +34,11 @@ public sealed class WindowsMediaOcrProvider : IOcrProvider
 
         uint max = OcrEngine.MaxImageDimension;
         SoftwareBitmap bitmap;
+        double coordinateScale = 1.0;
         if (decoder.PixelWidth > max || decoder.PixelHeight > max)
         {
             double scale = Math.Min((double)max / decoder.PixelWidth, (double)max / decoder.PixelHeight);
+            coordinateScale = scale;
             var transform = new BitmapTransform
             {
                 ScaledWidth = (uint)Math.Max(1, Math.Floor(decoder.PixelWidth * scale)),
@@ -57,14 +59,47 @@ public sealed class WindowsMediaOcrProvider : IOcrProvider
         {
             WinOcrResult result = await engine.RecognizeAsync(bitmap).AsTask(cancellationToken);
             var lines = new List<string>();
+            var blocks = new List<OcrBlock>();
+            double inverseScale = 1.0 / Math.Max(0.0001, coordinateScale);
             foreach (var line in result.Lines)
             {
-                if (!string.IsNullOrWhiteSpace(line.Text)) lines.Add(line.Text.Trim());
+                string text = line.Text?.Trim() ?? "";
+                if (text.Length == 0) continue;
+                lines.Add(text);
+
+                double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+                bool hasRect = false;
+                if (line.Words is not null)
+                {
+                    foreach (var word in line.Words)
+                    {
+                        var rect = word.BoundingRect;
+                        if (rect.Width <= 0 && rect.Height <= 0) continue;
+                        hasRect = true;
+                        minX = Math.Min(minX, rect.X);
+                        minY = Math.Min(minY, rect.Y);
+                        maxX = Math.Max(maxX, rect.X + rect.Width);
+                        maxY = Math.Max(maxY, rect.Y + rect.Height);
+                    }
+                }
+                blocks.Add(hasRect
+                    ? new OcrBlock
+                    {
+                        Text = text,
+                        X = minX * inverseScale,
+                        Y = minY * inverseScale,
+                        Width = Math.Max(0, (maxX - minX) * inverseScale),
+                        Height = Math.Max(0, (maxY - minY) * inverseScale)
+                    }
+                    : new OcrBlock { Text = text });
             }
             return new OcrResult
             {
                 Text = string.Join(Environment.NewLine, lines),
                 Lines = lines,
+                Blocks = blocks,
+                ImageWidth = (int)decoder.PixelWidth,
+                ImageHeight = (int)decoder.PixelHeight,
                 ProviderName = Name
             };
         }

@@ -7,6 +7,77 @@ namespace PrintSync.Services.Editor;
 /// <summary>Pixel-level privacy effects (pixelate and box blur) applied in place to a 32bpp bitmap region.</summary>
 public static class ImageEffects
 {
+    public static void Invert(Bitmap bitmap, Rectangle region)
+    {
+        region = ClampRegion(bitmap, region);
+        BitmapData data = bitmap.LockBits(region, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = data.Stride;
+            byte[] buffer = new byte[stride * region.Height];
+            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+            for (int y = 0; y < region.Height; y++)
+            {
+                int row = y * stride;
+                for (int x = 0; x < region.Width; x++)
+                {
+                    int i = row + x * 4;
+                    buffer[i] = (byte)(255 - buffer[i]);
+                    buffer[i + 1] = (byte)(255 - buffer[i + 1]);
+                    buffer[i + 2] = (byte)(255 - buffer[i + 2]);
+                }
+            }
+            Marshal.Copy(buffer, 0, data.Scan0, buffer.Length);
+        }
+        finally { bitmap.UnlockBits(data); }
+    }
+
+    public static void Grayscale(Bitmap bitmap, Rectangle region)
+    {
+        region = ClampRegion(bitmap, region);
+        BitmapData data = bitmap.LockBits(region, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = data.Stride;
+            byte[] buffer = new byte[stride * region.Height];
+            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+            for (int y = 0; y < region.Height; y++)
+            {
+                int row = y * stride;
+                for (int x = 0; x < region.Width; x++)
+                {
+                    int i = row + x * 4;
+                    byte gray = (byte)((buffer[i + 2] * 299 + buffer[i + 1] * 587 + buffer[i] * 114 + 500) / 1000);
+                    buffer[i] = buffer[i + 1] = buffer[i + 2] = gray;
+                }
+            }
+            Marshal.Copy(buffer, 0, data.Scan0, buffer.Length);
+        }
+        finally { bitmap.UnlockBits(data); }
+    }
+
+    public static void Spotlight(Bitmap bitmap, IReadOnlyList<Rectangle> preserveColorRegions)
+    {
+        using var original = (Bitmap)bitmap.Clone();
+        Grayscale(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
+        using Graphics g = Graphics.FromImage(bitmap);
+        foreach (Rectangle sourceRect in preserveColorRegions)
+        {
+            Rectangle clipped = ClampRegion(bitmap, sourceRect);
+            if (clipped.Width == 0 || clipped.Height == 0) continue;
+            g.DrawImage(original, clipped, clipped, GraphicsUnit.Pixel);
+        }
+    }
+
+    public static void HighlightText(Bitmap bitmap, Rectangle region, Color color)
+    {
+        IReadOnlyList<Rectangle> bands = TextHighlightBands.Find(bitmap, region);
+        if (bands.Count == 0) return;
+        using Graphics g = Graphics.FromImage(bitmap);
+        using var brush = new SolidBrush(color);
+        foreach (Rectangle band in bands) g.FillRectangle(brush, band);
+    }
+
     public static void Pixelate(Bitmap bitmap, Rectangle region, int blockSize)
     {
         region = ClampRegion(bitmap, region);

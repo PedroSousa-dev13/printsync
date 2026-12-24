@@ -45,11 +45,7 @@ public partial class ColorPickerWindow : Window
         RefreshRecentColors();
         SyncControlsFromColor();
 
-        Localizer.Instance.LanguageChanged += (_, _) =>
-        {
-            // Labels bound through Loc update automatically; refresh dynamic labels if needed.
-            RefreshRecentColors();
-        };
+        Localizer.Instance.LanguageChanged += LanguageChanged;
     }
 
     private void BuildSwatches(WrapPanel panel, IEnumerable<string> hexes)
@@ -234,6 +230,14 @@ public partial class ColorPickerWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private void LanguageChanged(object? sender, EventArgs e) => RefreshRecentColors();
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Localizer.Instance.LanguageChanged -= LanguageChanged;
+        base.OnClosed(e);
+    }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

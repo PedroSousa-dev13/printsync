@@ -72,6 +72,13 @@ public static class ClipboardHelper
                 case "HTML":
                     dataObject.SetData(Forms.DataFormats.Html, true, ClipboardHtmlBuilder.BuildImageFragment(pngBytes));
                     break;
+                case "HTMLDATAURL":
+                {
+                    string fragment = ClipboardHtmlBuilder.BuildImageFragment(pngBytes);
+                    dataObject.SetData("HTMLDATAURL", true, fragment);
+                    dataObject.SetData(Forms.DataFormats.Html, true, fragment);
+                    break;
+                }
             }
         }
 

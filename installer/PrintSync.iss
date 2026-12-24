@@ -1,11 +1,11 @@
 ; PrintSync — Inno Setup 6 installer script
 ; Build from repo root with:
-;   iscc /DMyAppVersion=1.5.0 installer\PrintSync.iss
+;   iscc /DMyAppVersion=1.12.0 installer\PrintSync.iss
 ; Expects a self-contained publish at publish\win-x64 (see scripts\build-release.ps1).
 
 #define MyAppName "PrintSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.0"
+  #define MyAppVersion "1.12.0"
 #endif
 #define MyAppPublisher "PrintSync"
 #define MyAppExeName "PrintSync.exe"
@@ -63,6 +63,12 @@ Root: HKCU; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue
+
+; Editable project files open directly in PrintSync and remain available through Open With.
+Root: HKCU; Subkey: "Software\Classes\PrintSync.Project"; ValueType: string; ValueName: ""; ValueData: "PrintSync editable project"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\PrintSync.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\PrintSync.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.psync\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Project"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

@@ -1,5 +1,6 @@
 using System.IO;
 using Microsoft.Data.Sqlite;
+using PrintSync.Services.Logging;
 
 namespace PrintSync.Services;
 
@@ -12,7 +13,13 @@ public sealed class CaptureRecord
     public int Height { get; init; }
     public string Mode { get; init; } = "";
     public string Title { get; init; } = "";
+    public string ProcessName { get; init; } = "";
     public string OcrText { get; init; } = "";
+    /// <summary>Decoded QR/barcode text from the capture (M20.1), searchable in the Library.</summary>
+    public string QrText { get; init; } = "";
+    public long ImageRevision { get; init; }
+    /// <summary>-1: legacy/unknown; 0: sidecar is not current; 1: sidecar was saved for this revision.</summary>
+    public int EditableProjectState { get; init; } = -1;
 }
 
 public sealed class UploadRecord
@@ -73,31 +80,38 @@ public sealed class HistoryStore
                 height INTEGER NOT NULL,
                 mode TEXT NOT NULL,
                 title TEXT NOT NULL,
-                ocr_text TEXT NOT NULL DEFAULT ''
+                ocr_text TEXT NOT NULL DEFAULT '',
+                image_revision INTEGER NOT NULL DEFAULT 0,
+                project_state INTEGER NOT NULL DEFAULT -1
             );
             """;
         cmd.ExecuteNonQuery();
 
-        // Databases created before OCR support need the ocr_text column added.
-        bool hasOcrColumn = false;
-        using (var info = conn.CreateCommand())
+        // Add fields to existing databases without changing previous captures or sidecars.
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var migration = conn.BeginTransaction())
         {
-            info.CommandText = "PRAGMA table_info(captures);";
-            using var reader = info.ExecuteReader();
-            while (reader.Read())
+            using (var info = conn.CreateCommand())
             {
-                if (string.Equals(reader.GetString(1), "ocr_text", StringComparison.OrdinalIgnoreCase))
-                {
-                    hasOcrColumn = true;
-                    break;
-                }
+                info.Transaction = migration;
+                info.CommandText = "PRAGMA table_info(captures);";
+                using var reader = info.ExecuteReader();
+                while (reader.Read()) columns.Add(reader.GetString(1));
             }
-        }
-        if (!hasOcrColumn)
-        {
-            using var alter = conn.CreateCommand();
-            alter.CommandText = "ALTER TABLE captures ADD COLUMN ocr_text TEXT NOT NULL DEFAULT '';";
-            alter.ExecuteNonQuery();
+            void AddColumn(string name, string sql)
+            {
+                if (columns.Contains(name)) return;
+                using var alter = conn.CreateCommand();
+                alter.Transaction = migration;
+                alter.CommandText = sql;
+                alter.ExecuteNonQuery();
+            }
+            AddColumn("ocr_text", "ALTER TABLE captures ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''; ");
+            AddColumn("image_revision", "ALTER TABLE captures ADD COLUMN image_revision INTEGER NOT NULL DEFAULT 0;");
+            AddColumn("project_state", "ALTER TABLE captures ADD COLUMN project_state INTEGER NOT NULL DEFAULT -1;");
+            AddColumn("process_name", "ALTER TABLE captures ADD COLUMN process_name TEXT NOT NULL DEFAULT '';");
+            AddColumn("qr_text", "ALTER TABLE captures ADD COLUMN qr_text TEXT NOT NULL DEFAULT '';");
+            migration.Commit();
         }
 
         using (var uploadsCmd = conn.CreateCommand())
@@ -192,6 +206,25 @@ public sealed class HistoryStore
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Removes all upload-history rows (local only; never deletes remote images).</summary>
+    public void ClearUploads()
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM uploads;";
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Keeps only the newest <paramref name="maxItems"/> upload records (independent of capture Library retention).</summary>
+    public void TrimUploads(int maxItems)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM uploads WHERE id NOT IN (SELECT id FROM uploads ORDER BY id DESC LIMIT $max);";
+        cmd.Parameters.AddWithValue("$max", Math.Max(1, maxItems));
+        cmd.ExecuteNonQuery();
+    }
+
     public string? GetLatestCaptureFilePath()
     {
         using var conn = Open();
@@ -200,20 +233,29 @@ public sealed class HistoryStore
         return cmd.ExecuteScalar() as string;
     }
 
-    public CaptureRecord Add(byte[] pngBytes, int width, int height, string mode, string title)
+    public CaptureRecord Add(byte[] pngBytes, int width, int height, string mode, string title, string? processName = null)
     {
         var now = DateTimeOffset.Now;
-        string fileName = $"PrintSync_{now:yyyy-MM-dd_HH-mm-ss}-{now.Millisecond:000}.png";
+        string fileName = $"PrintSync_{now:yyyy-MM-dd_HH-mm-ss}-{now.Millisecond:000}-{Guid.NewGuid():N}.png";
         string filePath = Path.Combine(LibraryDirectory, fileName);
-        File.WriteAllBytes(filePath, pngBytes);
-
-        long id;
-        using (var conn = Open())
-        using (var cmd = conn.CreateCommand())
+        bool fileCreated = false;
+        bool indexed = false;
+        long id = 0;
+        try
         {
+            using (var file = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                fileCreated = true;
+                file.Write(pngBytes);
+            }
+
+            using var conn = Open();
+            using var transaction = conn.BeginTransaction();
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = transaction;
             cmd.CommandText = """
-                INSERT INTO captures (timestamp, file_path, width, height, mode, title)
-                VALUES ($ts, $path, $w, $h, $mode, $title);
+                INSERT INTO captures (timestamp, file_path, width, height, mode, title, process_name, image_revision, project_state)
+                VALUES ($ts, $path, $w, $h, $mode, $title, $proc, 1, 0);
                 SELECT last_insert_rowid();
                 """;
             cmd.Parameters.AddWithValue("$ts", now.ToString("O"));
@@ -222,7 +264,16 @@ public sealed class HistoryStore
             cmd.Parameters.AddWithValue("$h", height);
             cmd.Parameters.AddWithValue("$mode", mode);
             cmd.Parameters.AddWithValue("$title", title ?? "");
+            cmd.Parameters.AddWithValue("$proc", processName ?? "");
             id = (long)(cmd.ExecuteScalar() ?? 0L);
+            if (id <= 0) throw new InvalidOperationException("Could not index the captured image.");
+            transaction.Commit();
+            indexed = true;
+        }
+        catch
+        {
+            if (fileCreated && !indexed) TryDeleteFile(filePath);
+            throw;
         }
 
         var record = new CaptureRecord
@@ -234,9 +285,13 @@ public sealed class HistoryStore
             Height = height,
             Mode = mode,
             Title = title ?? "",
-            OcrText = ""
+            ProcessName = processName ?? "",
+            OcrText = "",
+            ImageRevision = 1,
+            EditableProjectState = 0
         };
-        Trim();
+        try { Trim(); }
+        catch (Exception ex) { AppLog.Warn("Could not trim the capture Library after saving", ex); }
         return record;
     }
 
@@ -246,7 +301,7 @@ public sealed class HistoryStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text
+            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text, image_revision, project_state, process_name, qr_text
             FROM captures ORDER BY id DESC LIMIT $limit;
             """;
         cmd.Parameters.AddWithValue("$limit", limit);
@@ -258,12 +313,28 @@ public sealed class HistoryStore
         return list;
     }
 
+    /// <summary>Captures without OCR text yet (excluding Ignored entries), newest first, for background backfill.</summary>
+    public IReadOnlyList<CaptureRecord> GetUnindexedRecords(int limit = 500)
+    {
+        var list = new List<CaptureRecord>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text, image_revision, project_state, process_name, qr_text
+            FROM captures WHERE ocr_text = '' AND mode != 'Ignored' ORDER BY id DESC LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$limit", limit);
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) list.Add(ReadCapture(reader));
+        return list;
+    }
+
     public CaptureRecord? GetById(long id)
     {
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text
+            SELECT id, timestamp, file_path, width, height, mode, title, ocr_text, image_revision, project_state, process_name, qr_text
             FROM captures WHERE id = $id LIMIT 1;
             """;
         cmd.Parameters.AddWithValue("$id", id);
@@ -280,54 +351,130 @@ public sealed class HistoryStore
         Height = reader.GetInt32(4),
         Mode = reader.GetString(5),
         Title = reader.GetString(6),
-        OcrText = reader.GetString(7)
+        OcrText = reader.GetString(7),
+        ImageRevision = reader.GetInt64(8),
+        EditableProjectState = reader.GetInt32(9),
+        ProcessName = reader.GetString(10),
+        QrText = reader.GetString(11)
     };
 
     /// <summary>
-    /// Replaces the PNG file of an existing capture atomically (via a sibling temp file + File.Move)
-    /// and updates its dimensions without creating a new row. Preserves ocr_text unless
+    /// Replaces the PNG of an existing capture and updates its dimensions without creating a new row.
+    /// The original is retained until the database transaction commits; failures restore it where possible.
+    /// Preserves ocr_text unless
     /// <paramref name="clearOcrText"/> is true (pass true when a background OCR indexer will re-index it).
     /// Returns false when <paramref name="id"/> does not exist.
     /// </summary>
-    public bool UpdatePng(long id, byte[] png, int width, int height, bool clearOcrText = false)
+    public bool UpdatePng(long id, byte[] png, int width, int height, bool clearOcrText = false) =>
+        UpdatePngCore(id, png, width, height, clearOcrText, static transaction => transaction.Commit());
+
+    internal bool UpdatePngCore(long id, byte[] png, int width, int height, bool clearOcrText, Action<SqliteTransaction> commitTransaction)
     {
+        ArgumentNullException.ThrowIfNull(commitTransaction);
         if (png is null || png.Length == 0 || width <= 0 || height <= 0) return false;
 
-        string? path;
-        using (var conn = Open())
-        using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = "SELECT file_path FROM captures WHERE id = $id;";
-            cmd.Parameters.AddWithValue("$id", id);
-            path = cmd.ExecuteScalar() as string;
-        }
-        if (string.IsNullOrWhiteSpace(path)) return false;
-
-        string directory = Path.GetDirectoryName(path) ?? LibraryDirectory;
-        Directory.CreateDirectory(directory);
-        string tmpPath = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+        using var conn = Open();
+        using var transaction = conn.BeginTransaction();
+        string? path = null;
+        string? tmpPath = null;
+        string? backupPath = null;
+        bool tempCreated = false;
+        bool backupCreated = false;
+        bool replaced = false;
+        bool committed = false;
         try
         {
-            File.WriteAllBytes(tmpPath, png);
-            File.Move(tmpPath, path, overwrite: true);
+            using (var select = conn.CreateCommand())
+            {
+                select.Transaction = transaction;
+                select.CommandText = "SELECT file_path FROM captures WHERE id = $id;";
+                select.Parameters.AddWithValue("$id", id);
+                path = select.ExecuteScalar() as string;
+            }
+            if (string.IsNullOrWhiteSpace(path)) return false;
+
+            string directory = Path.GetDirectoryName(path) ?? LibraryDirectory;
+            Directory.CreateDirectory(directory);
+            string unique = Guid.NewGuid().ToString("N");
+            tmpPath = Path.Combine(directory, $".{unique}.tmp");
+            backupPath = Path.Combine(directory, $".{unique}.bak");
+            using (var file = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                tempCreated = true;
+                file.Write(png);
+            }
+
+            using (var update = conn.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = clearOcrText
+                    ? "UPDATE captures SET width = $w, height = $h, ocr_text = '', image_revision = image_revision + 1, project_state = 0 WHERE id = $id;"
+                    : "UPDATE captures SET width = $w, height = $h, image_revision = image_revision + 1, project_state = 0 WHERE id = $id;";
+                update.Parameters.AddWithValue("$w", width);
+                update.Parameters.AddWithValue("$h", height);
+                update.Parameters.AddWithValue("$id", id);
+                if (update.ExecuteNonQuery() <= 0) return false;
+            }
+
+            if (File.Exists(path))
+            {
+                if (File.Exists(backupPath)) throw new IOException("The temporary backup name is already in use.");
+                File.Replace(tmpPath, path, backupPath, ignoreMetadataErrors: true);
+                backupCreated = true;
+            }
+            else
+            {
+                File.Move(tmpPath, path, overwrite: false);
+            }
+            tempCreated = false;
+            replaced = true;
+            commitTransaction(transaction);
+            committed = true;
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            TryDeleteFile(tmpPath);
+            if (replaced && !committed && backupCreated && path is not null && backupPath is not null)
+            {
+                try
+                {
+                    File.Move(backupPath, path, overwrite: true);
+                    backupCreated = false;
+                }
+                catch (Exception restoreException)
+                {
+                    AppLog.Error($"Failed to restore the previous Library image; backup retained at '{backupPath}'", restoreException);
+                    throw new IOException($"Could not restore the previous image. Its backup is at '{backupPath}'.", ex);
+                }
+            }
             throw;
         }
-
-        using (var conn2 = Open())
-        using (var update = conn2.CreateCommand())
+        finally
         {
-            update.CommandText = clearOcrText
-                ? "UPDATE captures SET width = $w, height = $h, ocr_text = '' WHERE id = $id;"
-                : "UPDATE captures SET width = $w, height = $h WHERE id = $id;";
-            update.Parameters.AddWithValue("$w", width);
-            update.Parameters.AddWithValue("$h", height);
-            update.Parameters.AddWithValue("$id", id);
-            return update.ExecuteNonQuery() > 0;
+            if (tempCreated) TryDeleteFile(tmpPath);
+            if (committed && backupCreated) TryDeleteFile(backupPath);
         }
+    }
+
+    /// <summary>Marks a sidecar current only if the underlying image has not changed since it was saved.</summary>
+    public bool MarkEditableProjectSaved(long id, long imageRevision)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE captures SET project_state = 1 WHERE id = $id AND image_revision = $revision;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$revision", imageRevision);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Prevents an uncertain sidecar from being reopened as current.</summary>
+    public void InvalidateEditableProject(long id)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE captures SET project_state = 0 WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>Stores (or replaces) the OCR text extracted for a capture, used by history search.</summary>
@@ -336,6 +483,17 @@ public sealed class HistoryStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE captures SET ocr_text = $text WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$text", text ?? "");
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Stores decoded QR/barcode text for a capture (M20.1), used by history search.</summary>
+    public void SetQrText(long id, string text)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE captures SET qr_text = $text WHERE id = $id;";
         cmd.Parameters.AddWithValue("$text", text ?? "");
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();

@@ -22,6 +22,9 @@ public sealed class McpProtocol
         _toolsListJson = toolsListJson;
     }
 
+    /// <summary>Sanitized client name reported by the MCP client during initialize (e.g. "WorkBuddy").</summary>
+    public string? ClientName { get; private set; }
+
     public string? HandleLine(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return null;
@@ -50,6 +53,17 @@ public sealed class McpProtocol
             {
                 case "initialize":
                     string requested = paramsNode?["protocolVersion"]?.GetValue<string>() ?? DefaultProtocolVersion;
+                    try
+                    {
+                        string? rawName = paramsNode?["clientInfo"]?["name"]?.GetValue<string>();
+                        if (!string.IsNullOrWhiteSpace(rawName))
+                        {
+                            string cleaned = new string(rawName.Where(c => !char.IsControl(c)).ToArray()).Trim();
+                            if (cleaned.Length > 120) cleaned = cleaned[..120];
+                            if (cleaned.Length > 0) ClientName = cleaned;
+                        }
+                    }
+                    catch (Exception) { /* clientInfo is optional */ }
                     return ResultResponse(idNode, new JsonObject
                     {
                         ["protocolVersion"] = string.IsNullOrWhiteSpace(requested) ? DefaultProtocolVersion : requested,

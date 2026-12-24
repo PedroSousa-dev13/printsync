@@ -1,0 +1,52 @@
+﻿<Window x:Class="PrintSync.Views.PrintOptionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:PrintSync.Controls"
+        xmlns:local="clr-namespace:PrintSync.Services.Localization"
+        Title="{local:Loc Print_Title}" Width="560" Height="650" MinWidth="520" MinHeight="600"
+        WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Bg}" Padding="22">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="{local:Loc Print_Title}" FontSize="18" FontFamily="Segoe UI Semibold"/>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,14,0,12">
+                <StackPanel>
+                    <TextBlock Text="{local:Loc Print_Printer}" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,0,0,6"/>
+                    <ComboBox x:Name="PrinterBox" Height="34"/>
+                    <TextBlock Text="{local:Loc Print_Layout}" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,16,0,6"/>
+                    <WrapPanel>
+                        <CheckBox x:Name="AllowRotateCheck" Content="{local:Loc Print_AllowRotate}" Margin="0,0,14,8"/>
+                        <CheckBox x:Name="AllowEnlargeCheck" Content="{local:Loc Print_AllowEnlarge}" Margin="0,0,14,8"/>
+                        <CheckBox x:Name="AllowShrinkCheck" Content="{local:Loc Print_AllowShrink}" Margin="0,0,14,8"/>
+                        <CheckBox x:Name="CenterCheck" Content="{local:Loc Print_Center}" Margin="0,0,14,8"/>
+                    </WrapPanel>
+                    <TextBlock Text="{local:Loc Print_Image}" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,8,0,6"/>
+                    <WrapPanel>
+                        <CheckBox x:Name="InvertCheck" Content="{local:Loc Print_Invert}" Margin="0,0,14,8"/>
+                        <CheckBox x:Name="GrayscaleCheck" Content="{local:Loc Print_Grayscale}" Margin="0,0,14,8"/>
+                        <CheckBox x:Name="MonochromeCheck" Content="{local:Loc Print_Monochrome}" Margin="0,0,14,8"/>
+                    </WrapPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock Text="{local:Loc Print_Threshold}" Foreground="{DynamicResource Muted}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <controls:NumericStepper x:Name="ThresholdStepper" Minimum="0" Maximum="255" Value="127" Width="116"/>
+                    </DockPanel>
+                    <CheckBox x:Name="FooterCheck" Content="{local:Loc Print_Footer}" Margin="0,4,0,6"/>
+                    <TextBox x:Name="FooterPatternBox" MinHeight="32" VerticalContentAlignment="Center"/>
+                    <CheckBox x:Name="DontAskAgainCheck" Content="{local:Loc Print_DontAskAgain}" Margin="0,14,0,0"/>
+                </StackPanel>
+            </ScrollViewer>
+            <DockPanel Grid.Row="2">
+                <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_Cancel}" Click="Cancel_Click" Padding="14,8" IsCancel="True"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Style="{StaticResource GhostAction}" Content="{local:Loc Print_Preview}" Click="Preview_Click" Padding="14,8" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource PrimaryAction}" Content="{local:Loc Print_Print}" Click="Print_Click" Padding="18,8" IsDefault="True"/>
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

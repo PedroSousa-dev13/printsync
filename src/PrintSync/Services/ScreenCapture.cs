@@ -92,7 +92,8 @@ public static class ScreenCapture
             using var img = SkiaSharp.SKImage.FromBitmap(sk);
             using var data = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
             using var ms = new MemoryStream(data.ToArray());
-            return new Bitmap(ms);
+            using var decoded = new Bitmap(ms);
+            return new Bitmap(decoded);
         }
     }
 

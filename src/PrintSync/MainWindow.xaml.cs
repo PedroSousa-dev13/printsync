@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,6 +14,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using PrintSync.Services;
+using PrintSync.Services.Theme;
 using PrintSync.Services.Capture;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Diagnostics;
@@ -20,7 +22,11 @@ using PrintSync.Services.Export;
 using PrintSync.Services.Editor;
 using PrintSync.Services.Ipc;
 using PrintSync.Services.Logging;
+using PrintSync.Services.Mcp;
 using PrintSync.Services.Ocr;
+using PrintSync.Services.Performance;
+using PrintSync.Services.Scan;
+using PrintSync.Services.Video;
 using PrintSync.Services.Localization;
 using PrintSync.Views;
 using Bitmap = System.Drawing.Bitmap;
@@ -53,6 +59,8 @@ public partial class MainWindow : Window
     private readonly HistoryStore _history;
     private readonly PrintScreenService _printScreen = new();
     private readonly OcrService _ocr = OcrService.CreateDefault();
+    private readonly BackgroundOcrIndexer _ocrIndexer;
+    private readonly PrintSyncTools _mcpTools;
     private readonly UploadService _upload = new();
     private readonly List<RecentItem> _allRecent = [];
     private readonly ObservableCollection<RecentItem> _recent = [];
@@ -62,11 +70,14 @@ public partial class MainWindow : Window
     private IpcServer? _ipcServer;
     private System.IO.FileSystemWatcher? _settingsWatcher;
     private System.Threading.Timer? _reloadDebounceTimer;
+    private System.Threading.Timer? _workingSetTimer;
+    private DateTime _hiddenSinceUtc = DateTime.MinValue;
     private DateTime _lastOwnSaveUtc = DateTime.MinValue;
     private bool _settingsDialogOpen;
 
     private byte[]? _lastPng;
     private long? _currentRecordId;
+    private string _currentQrText = "";
     private bool _printScreenHotkeyRegistered;
     private bool _ocrBusy;
     private bool _uploadBusy;
@@ -82,9 +93,23 @@ public partial class MainWindow : Window
         _settings = AppSettings.Load();
         Loc.SetLanguagePreference(_settings.Language);
 
+        try
+        {
+            Directory.CreateDirectory(_settings.EffectiveOutputDirectory);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Could not create the configured capture folder '{_settings.EffectiveOutputDirectory}'", ex);
+        }
+
         InitializeComponent();
+        UpdateWindowStateButton();
 
         _history = new HistoryStore(_settings.MaxHistory);
+        _ocrIndexer = new BackgroundOcrIndexer(_history, _ocr,
+            (id, text) => Dispatcher.BeginInvoke(() => OnBackgroundOcrIndexed(id, text)),
+            settingsProvider: () => _settings);
+        _mcpTools = CreateMcpTools();
         RecentList.ItemsSource = _recent;
 
         LoadRecent();
@@ -104,12 +129,13 @@ public partial class MainWindow : Window
                 Scrolling = () => StartScrollingCaptureAsync(),
                 RecordGif = () => StartRecordGifAsync(),
                 ClipboardImage = () => CaptureClipboardImageAsync(),
+                TextMode = () => StartTextModeCaptureAsync(),
                 OpenImageFile = OpenImageFileFromDialog,
                 RunRecipe = r => _ = RunRecipeAsync(r),
-                ManageRecipes = () => OpenSettings(5),
+                ManageRecipes = () => OpenRecipesManager(),
                 OpenLastInExplorer = OpenLastInExplorer,
                 OpenLastInEditor = OpenLastInEditor,
-                QuickPreferences = () => OpenSettings(1),
+                QuickPreferences = () => OpenQuickPreferences(),
                 OpenSettings = () => OpenSettings(),
                 SetDelay = SetDelay,
                 SetPostCaptureMode = mode =>
@@ -145,10 +171,15 @@ public partial class MainWindow : Window
         RegisterHotkeys();
         ApplyPrintScreenOnStartup();
         StartIpcAndWatcher();
-        AppLog.Info($"MainWindow initialized (hwnd={_hwnd}, hotkeys={string.Join(",", _settings.Hotkeys.ResolveAll().Keys)})");
+        SystemEvents.UserPreferenceChanged += OnSystemPreferencesChanged;
+        _workingSetTimer = new System.Threading.Timer(_ => TrimWorkingSetIfIdle(), null, 5000, 5000);
+        ScheduleOcrPrewarm();
+        ApplyRdpRendering();
+        AppLog.Info($"MainWindow initialized (hwnd={_hwnd}, hotkeys={string.Join(",", _settings.Hotkeys.ResolveAll().Keys)}, optimizeForRdp={_settings.EffectiveOptimizeForRdp})");
         if (App.StartMinimized)
         {
             Hide();
+            _hiddenSinceUtc = DateTime.UtcNow;
             App.StartMinimized = false;
         }
         else if (!_settings.OnboardingCompleted)
@@ -167,8 +198,21 @@ public partial class MainWindow : Window
     {
         try
         {
+            if (string.Equals(Path.GetExtension(path), ".psync", StringComparison.OrdinalIgnoreCase))
+            {
+                EditorDocument document = ProjectFileService.LoadDocument(path);
+                string title = Path.GetFileNameWithoutExtension(path);
+                using Bitmap rendered = document.Render();
+                byte[] projectPng = ScreenCapture.ToPng(rendered);
+                EditorSessionController? projectSession = _settings.SaveToLibrary
+                    ? CreateEditorSession(null, Loc.Get("Mode_Edited"), title)
+                    : null;
+                await RunEditorModalAsync(projectPng, title, projectSession, document);
+                return;
+            }
+
             using Bitmap bmp = ScreenCapture.LoadBitmapAnyFormat(path);
-            await SetCaptureAsync(bmp, Loc.Get("Mode_Opened"), Path.GetFileName(path), "", forceShowMain: true);
+            await SetCaptureAsync(bmp, Loc.Get("Mode_Opened"), Path.GetFileName(path), "", forceShowMain: true, saveCaptureToFolder: false);
         }
         catch (Exception ex)
         {
@@ -196,6 +240,7 @@ public partial class MainWindow : Window
             // Close hides to tray; leaving is explicit via the tray menu.
             e.Cancel = true;
             Hide();
+            _hiddenSinceUtc = DateTime.UtcNow;
             if (!_hiddenHintShown)
             {
                 _hiddenHintShown = true;
@@ -211,9 +256,105 @@ public partial class MainWindow : Window
         DisposeIpcAndWatcher();
         UnregisterHotkeys();
         _tray.Dispose();
+        _ocrIndexer.Dispose();
+        _mcpTools.Dispose();
         _ocr.Dispose();
         _upload.Dispose();
+        _workingSetTimer?.Dispose();
+        _workingSetTimer = null;
+        SystemEvents.UserPreferenceChanged -= OnSystemPreferencesChanged;
         base.OnClosed(e);
+    }
+
+    /// <summary>Preloads OCR ONNX models in the background so the first OCR action is not slow.</summary>
+    private void ScheduleOcrPrewarm()
+    {
+        if (!_settings.AutoOcrIndexing || !_settings.PrewarmOcr) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(3000);
+                using Bitmap tiny = new(8, 8);
+                using (Drawing.Graphics g = Drawing.Graphics.FromImage(tiny)) g.Clear(Drawing.Color.White);
+                byte[] png = ScreenCapture.ToPng(tiny);
+                await _ocr.RecognizeAsync(png);
+                AppLog.Info("OCR models prewarmed");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("OCR prewarm failed: " + ex.Message);
+            }
+        });
+    }
+
+    private void ApplyRdpRendering()
+    {
+        BitmapScalingMode mode = _settings.EffectiveOptimizeForRdp
+            ? BitmapScalingMode.LowQuality
+            : BitmapScalingMode.HighQuality;
+        try
+        {
+            RenderOptions.SetBitmapScalingMode(RecentList, mode);
+            if (PreviewImage is not null) RenderOptions.SetBitmapScalingMode(PreviewImage, mode);
+        }
+        catch { }
+    }
+
+    private void TrimWorkingSetIfIdle()
+    {
+        if (!_settings.MinimizeWorkingSetSize || IsVisible || _hiddenSinceUtc == DateTime.MinValue) return;
+        if ((DateTime.UtcNow - _hiddenSinceUtc).TotalSeconds < 10) return;
+        _hiddenSinceUtc = DateTime.MinValue;
+        if (PerformanceTuning.TrimWorkingSet())
+            AppLog.Info("Trimmed process working set");
+    }
+
+    private void OnSystemPreferencesChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General) return;
+        if (!string.Equals(_settings.UiTheme, ThemeService.System, StringComparison.OrdinalIgnoreCase)) return;
+        try { Dispatcher.BeginInvoke(new Action(() => ApplySettingsToRuntime())); }
+        catch { }
+    }
+
+    /// <summary>Applies all settings that affect the running UI (theme, hotkeys, language, Library size, upload UI).</summary>
+    private void ApplySettingsToRuntime()
+    {
+        ThemeService.Apply(_settings.UiTheme);
+        _tray.RefreshTheme();
+        Loc.SetLanguagePreference(_settings.Language);
+        _history.MaxItems = _settings.MaxHistory;
+        _history.Trim();
+        LoadRecent();
+        ApplyHotkeys();
+        UpdateDelayUi();
+        UpdateUploadButton();
+        UpdatePrintButton();
+        ApplyRdpRendering();
+        _tray.RefreshHideTrayIcon();
+    }
+
+    private bool EnsureSettingsAllowed()
+    {
+        if (!_settings.DisableSettings) return true;
+        MessageBox.Show(
+            Loc.Get("Settings_DisabledMessage"),
+            "PrintSync", MessageBoxButton.OK, MessageBoxImage.Information);
+        return false;
+    }
+
+    private void OpenQuickPreferences()
+    {
+        if (!EnsureSettingsAllowed()) return;
+        var dialog = new QuickSettingsWindow(_settings);
+        if (IsVisible) dialog.Owner = this;
+        else dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (dialog.ShowDialog() != true) return;
+        dialog.ApplyTo(_settings);
+        SaveSettings();
+        ApplySettingsToRuntime();
+        StatusText.Text = Loc.Get("Status_SettingsSaved");
     }
 
     private void RegisterHotkeys() => ApplyHotkeys();
@@ -221,7 +362,14 @@ public partial class MainWindow : Window
     private void ApplyHotkeys()
     {
         if (_hotkeyManager is null || _hwnd == IntPtr.Zero) return;
-        var report = _hotkeyManager.Apply(_settings.Hotkeys.ResolveAll());
+        if (!_settings.HotkeysEnabled)
+        {
+            _hotkeyManager.UnregisterAll();
+            UpdateHotkeyUi();
+            StatusText.Text = Loc.Get("Status_HotkeysDisabled");
+            return;
+        }
+        var report = _hotkeyManager.Apply(BuildHotkeysWithRecipes());
         if (report.AllSucceeded)
         {
             UpdateHotkeyUi();
@@ -238,9 +386,30 @@ public partial class MainWindow : Window
         }
     }
 
+    private static string RecipeHotkeyAction(string recipeId) => "recipe:" + recipeId;
+
+    private Dictionary<string, HotkeyBinding> BuildHotkeysWithRecipes()
+    {
+        var map = _settings.Hotkeys.ResolveAll();
+        foreach (CaptureRecipe recipe in _settings.Recipes)
+        {
+            if (string.IsNullOrWhiteSpace(recipe.Hotkey)) continue;
+            if (!HotkeyBinding.TryParse(recipe.Hotkey, out HotkeyBinding binding) || !binding.IsValid) continue;
+            if (map.Values.Any(existing => existing.ConflictsWith(binding))) continue;
+            map[RecipeHotkeyAction(recipe.Id)] = binding;
+        }
+        return map;
+    }
+
     private string FormatHotkeyBindingLabel(string action)
     {
-        var all = _settings.Hotkeys.ResolveAll();
+        if (action.StartsWith("recipe:", StringComparison.Ordinal))
+        {
+            string id = action["recipe:".Length..];
+            CaptureRecipe? recipe = _settings.Recipes.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            return recipe?.Name ?? action;
+        }
+        var all = BuildHotkeysWithRecipes();
         return all.TryGetValue(action, out var b) ? b.ToString() : action;
     }
 
@@ -357,16 +526,25 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private Task RunHotkeyActionAsync(string action) => action switch
+    private Task RunHotkeyActionAsync(string action)
     {
-        "region" => StartRegionCaptureAsync(),
-        "fullscreen" => StartFullscreenCaptureAsync(),
-        "window_pick" => StartWindowPickAsync(),
-        HotkeySettings.ActionLastRegion => StartLastRegionCaptureAsync(),
-        HotkeySettings.ActionActiveWindow => StartActiveWindowCaptureAsync(),
-        HotkeySettings.ActionClipboardImage => CaptureClipboardImageAsync(),
-        _ => Task.CompletedTask
-    };
+        if (action.StartsWith("recipe:", StringComparison.Ordinal))
+        {
+            string recipeId = action["recipe:".Length..];
+            CaptureRecipe? recipe = _settings.Recipes.FirstOrDefault(r => r.Id.Equals(recipeId, StringComparison.OrdinalIgnoreCase));
+            return recipe is null ? Task.CompletedTask : RunRecipeAsync(recipe.Clone());
+        }
+        return action switch
+        {
+            "region" => StartRegionCaptureAsync(),
+            "fullscreen" => StartFullscreenCaptureAsync(),
+            "window_pick" => StartWindowPickAsync(),
+            HotkeySettings.ActionLastRegion => StartLastRegionCaptureAsync(),
+            HotkeySettings.ActionActiveWindow => StartActiveWindowCaptureAsync(),
+            HotkeySettings.ActionClipboardImage => CaptureClipboardImageAsync(),
+            _ => Task.CompletedTask
+        };
+    }
 
     private Task RunPrintScreenActionAsync() => _settings.PrintScreenAction switch
     {
@@ -379,8 +557,9 @@ public partial class MainWindow : Window
 
     public void ShowMain()
     {
+        _hiddenSinceUtc = DateTime.MinValue;
         if (!IsVisible) Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
         Activate();
         Topmost = true;
         Topmost = false;
@@ -478,9 +657,107 @@ public partial class MainWindow : Window
             case "reload_settings":
                 ApplyExternalSettingsReload(force: true);
                 return Task.FromResult(IpcResponse.Success(request.Id, new { reloaded = true }));
+            case "mcp_call":
+                return HandleMcpCallAsync(request);
             default:
                 return Task.FromResult(IpcResponse.Fail(request.Id, $"Unknown IPC command: {request.Cmd}"));
         }
+    }
+
+    // ----- M18 MCP bridge to the live instance -----
+
+    private PrintSyncTools CreateMcpTools() => new(_ocr, new McpToolHost
+    {
+        SettingsProvider = () => _settings,
+        WindowsProvider = () => WindowCapture.GetWindows(),
+        ActiveWindowProvider = () => WindowCapture.GetActiveWindowInfo(),
+        MonitorsProvider = () => Monitors.GetMonitors(),
+        CaptureRegion = (rect, cursor) => ScreenCapture.CaptureRegion(rect.X, rect.Y, rect.Width, rect.Height, cursor),
+        CaptureWindow = (window, settings) => WindowCapture.Capture(window, settings),
+        ClipboardImageProvider = () => ClipboardHelper.TryGetImageAsync(),
+        CaptureDirectoryProvider = () => Path.Combine(AppSettings.DataDirectory, PrintSyncTools.CaptureFolderName),
+        LibrarySaver = (png, width, height, mode, title, processName) =>
+        {
+            CaptureRecord record = _history.Add(png, width, height, mode, title, processName);
+            if (_settings.AutoOcrIndexing) _ocrIndexer.Enqueue(record.Id, record.FilePath);
+            return record;
+        },
+        RecipeRunner = RunMcpRecipeAsync,
+        SupportsInteractiveRecipes = true
+    });
+
+    private async Task<IpcResponse> HandleMcpCallAsync(IpcRequest request)
+    {
+        string tool = "";
+        JsonElement arguments = default;
+        string? clientName = null;
+        if (request.Args is JsonElement argsEl && argsEl.ValueKind == JsonValueKind.Object)
+        {
+            if (argsEl.TryGetProperty("tool", out JsonElement toolEl) && toolEl.ValueKind == JsonValueKind.String)
+                tool = toolEl.GetString() ?? "";
+            if (argsEl.TryGetProperty("arguments", out JsonElement argEl))
+                arguments = argEl.Clone();
+            if (argsEl.TryGetProperty("clientName", out JsonElement clientEl) && clientEl.ValueKind == JsonValueKind.String)
+                clientName = clientEl.GetString();
+        }
+        if (string.IsNullOrWhiteSpace(tool))
+            return IpcResponse.Fail(request.Id, "Missing MCP tool name.");
+        if (!_settings.McpEnabled)
+            return IpcResponse.Fail(request.Id, Loc.Get("Mcp_DisabledMessage"));
+
+        bool isCaptureTool = tool is "capture_screen" or "capture_last_region" or "capture_clipboard" or "capture_window";
+        bool hideForCapture = IsVisible && tool is "capture_screen" or "capture_last_region";
+        bool wasVisible = IsVisible;
+        try
+        {
+            if (hideForCapture)
+            {
+                Hide();
+                await Task.Delay(120);
+            }
+            JsonNode result = await _mcpTools.CallAsync(tool, arguments, clientName);
+            if ((isCaptureTool || tool == "run_recipe") && _settings.NotifyOnMcpCapture)
+            {
+                string label = string.IsNullOrWhiteSpace(clientName) ? "MCP" : clientName!;
+                ShowSilentToast(Loc.Format("Mcp_CaptureToast", label));
+            }
+            return IpcResponse.Success(request.Id, JsonSerializer.SerializeToElement(result));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"MCP tool '{tool}' failed", ex);
+            return IpcResponse.Fail(request.Id, ex.Message);
+        }
+        finally
+        {
+            if (hideForCapture && wasVisible && !IsVisible)
+            {
+                try { Show(); } catch { }
+            }
+        }
+    }
+
+    private async Task<RecipeRunResult> RunMcpRecipeAsync(CaptureRecipe recipe)
+    {
+        var deps = new RecipePipelineDependencies
+        {
+            Ocr = _ocr,
+            Headless = false,
+            SettingsProvider = () => _settings,
+            DestinationDeps = BuildDestinationDeps(),
+            CaptureAsync = CaptureForRecipeStepAsync,
+            EmergencySave = SaveEmergencyRecipeCapture,
+            ConfirmPrompt = step => ConfirmRecipeStep(recipe, step)
+        };
+        return await RecipePipelineRunner.RunAsync(recipe, deps);
+    }
+
+    private bool ConfirmRecipeStep(CaptureRecipe recipe, RecipeStep step)
+    {
+        bool Ask() => MessageBox.Show(
+            step.PromptText.Length > 0 ? step.PromptText : recipe.Name,
+            recipe.Name, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+        return Dispatcher.CheckAccess() ? Ask() : Dispatcher.Invoke(Ask);
     }
 
     private void ApplyExternalSettingsReload(bool force)
@@ -493,13 +770,7 @@ public partial class MainWindow : Window
             if (!File.Exists(AppSettings.SettingsPath)) return;
             AppSettings loaded = AppSettings.Load();
             _settings = loaded;
-            Loc.SetLanguagePreference(_settings.Language);
-            _history.MaxItems = _settings.MaxHistory;
-            _history.Trim();
-            LoadRecent();
-            ReRegisterHotkeys();
-            UpdateDelayUi();
-            UpdateUploadButton();
+            ApplySettingsToRuntime();
             AppLog.Info("Settings hot-reloaded from settings.json");
             StatusText.Text = Loc.Get("Status_SettingsReloaded");
         }
@@ -565,8 +836,16 @@ public partial class MainWindow : Window
 
     private void OpenSettings(int tabIndex = 0)
     {
+        if (!EnsureSettingsAllowed()) return;
         bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
         var dialog = new SettingsWindow(_settings);
+        dialog.RequestOcrBackfill = () =>
+        {
+            if (!_settings.AutoOcrIndexing) return 0;
+            var pending = _history.GetUnindexedRecords(500).Select(r => (r.Id, r.FilePath)).ToList();
+            if (pending.Count > 0) _ocrIndexer.EnqueueBackfill(pending);
+            return pending.Count;
+        };
         if (tabIndex > 0) dialog.SelectTab(tabIndex);
         if (IsVisible)
         {
@@ -580,6 +859,14 @@ public partial class MainWindow : Window
         _settingsDialogOpen = true;
         try { confirmed = dialog.ShowDialog() == true; }
         finally { _settingsDialogOpen = false; }
+        bool openRecipesManager = dialog.OpenRecipesManagerRequested;
+        if (dialog.ProfileImported)
+        {
+            _settings = AppSettings.Load();
+            ApplySettingsToRuntime();
+            StatusText.Text = Loc.Get("Status_ProfileImported");
+            return;
+        }
         Loc.SetLanguagePreference(_settings.Language);
 
         if (confirmed)
@@ -602,12 +889,7 @@ public partial class MainWindow : Window
 
         if (confirmed)
         {
-            ReRegisterHotkeys();
-            UpdateHotkeyUi();
-            _history.MaxItems = _settings.MaxHistory;
-            _history.Trim();
-            LoadRecent();
-
+            ApplySettingsToRuntime();
             if (_hotkeyManager is { LastReport.AllSucceeded: false } mgr)
             {
                 string details = string.Join(", ", mgr.LastReport.FailedErrors.Select(kv =>
@@ -626,6 +908,168 @@ public partial class MainWindow : Window
 
         if (dialog.ShowOnboardingRequested)
             ShowOnboarding();
+        if (openRecipesManager)
+            OpenRecipesManager();
+    }
+
+    private void OpenRecipesManager()
+    {
+        var manager = new RecipesManagerWindow(_settings.Recipes);
+        manager.TestRecipeAsync = TestRecipePipelineAsync;
+        if (IsVisible) manager.Owner = this;
+        else manager.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (manager.ShowDialog() != true) return;
+        _settings.Recipes = CaptureRecipe.NormalizeList(manager.Recipes);
+        SaveSettings();
+        ReRegisterHotkeys();
+        UpdateHotkeyUi();
+        StatusText.Text = Loc.Format("Status_RecipesSaved", _settings.Recipes.Count);
+    }
+
+    private async Task<RecipeRunResult> TestRecipePipelineAsync(CaptureRecipe recipe)
+    {
+        var deps = new RecipePipelineDependencies
+        {
+            Ocr = _ocr,
+            Headless = true,
+            SettingsProvider = () => _settings,
+            DestinationDeps = BuildDestinationDeps(),
+            CaptureAsync = CaptureForRecipeStepAsync,
+            EmergencySave = SaveEmergencyRecipeCapture
+        };
+        return await RecipePipelineRunner.RunAsync(recipe, deps);
+    }
+
+    private void SaveEmergencyRecipeCapture(byte[] png, string title)
+    {
+        try
+        {
+            using var bmp = new Bitmap(new MemoryStream(png));
+            CaptureRecord record = _history.Add(png, bmp.Width, bmp.Height, "Recipe", title ?? "", "");
+            if (_settings.AutoOcrIndexing) _ocrIndexer.Enqueue(record.Id, record.FilePath);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Emergency recipe Library save failed", ex);
+        }
+    }
+
+    private Task<Bitmap?> CaptureForRecipeStepAsync(RecipeStep step, CancellationToken ct)
+    {
+        // The pipeline may resume on a thread-pool thread after OCR/async steps; overlays require the UI thread.
+        if (!Dispatcher.CheckAccess())
+            return Dispatcher.InvokeAsync(() => CaptureForRecipeStepAsyncCore(step, ct)).Task.Unwrap();
+        return CaptureForRecipeStepAsyncCore(step, ct);
+    }
+
+    private async Task<Bitmap?> CaptureForRecipeStepAsyncCore(RecipeStep step, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string mode = step.Mode;
+        if (mode == "clipboard")
+        {
+            byte[]? png = await ClipboardHelper.TryGetImageAsync();
+            if (png is null || png.Length == 0) throw new InvalidOperationException(Loc.Get("Status_ClipboardNoImage"));
+            return new Bitmap(new MemoryStream(png, writable: false));
+        }
+
+        bool wasVisible = IsVisible;
+        try
+        {
+            if (mode == "last_region")
+            {
+                var virtualBounds = new Drawing.Rectangle(
+                    WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY,
+                    WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+                if (!PixelRegionHelper.TryParse(_settings.LastCapturedRegion, out Drawing.Rectangle region) ||
+                    PixelRegionHelper.Intersect(region, virtualBounds) is not Drawing.Rectangle clipped)
+                    throw new InvalidOperationException(Loc.Get("Status_NoLastRegion"));
+                if (IsVisible) Hide();
+                await Task.Delay(100, ct);
+                return ScreenCapture.CaptureRegion(clipped.X, clipped.Y, clipped.Width, clipped.Height, _settings.CaptureMousepointer);
+            }
+
+            if (IsVisible) Hide();
+            await Task.Delay(120, ct);
+            if (mode == "fullscreen") return ScreenCapture.CaptureVirtualScreen();
+            if (mode == "window")
+            {
+                var picker = new WindowPickOverlay(WindowCapture.GetWindows());
+                bool? picked = picker.ShowDialog();
+                WindowInfo? selected = picker.SelectedWindow;
+                if (picked != true || selected is null) return null;
+                return WindowCapture.Capture(selected, _settings);
+            }
+
+            using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
+            BitmapSource source = ScreenCapture.ToBitmapSource(screen);
+            var overlay = new CaptureOverlay(source, _settings.SelectionImmediateOnMouseUp);
+            bool? ok = overlay.ShowDialog();
+            if (ok != true || overlay.SelectedPixelRect is not Int32Rect pxRect) return null;
+            return ScreenCapture.Crop(screen, pxRect);
+        }
+        catch
+        {
+            if (wasVisible && !IsVisible) { try { Show(); } catch { } }
+            throw;
+        }
+    }
+
+    private async Task RunRecipePipelineAsync(CaptureRecipe recipe)
+    {
+        if (_busy) return;
+        _busy = true;
+        using IDisposable ocrPause = _ocrIndexer.PauseScope();
+        bool wasVisible = IsVisible;
+        StatusText.Text = Loc.Format("Status_RecipeRunning", recipe.Name);
+        try
+        {
+            var deps = new RecipePipelineDependencies
+            {
+                Ocr = _ocr,
+                Headless = false,
+                SettingsProvider = () => _settings,
+                DestinationDeps = BuildDestinationDeps(),
+                CaptureAsync = CaptureForRecipeStepAsync,
+                EmergencySave = SaveEmergencyRecipeCapture,
+                ConfirmPrompt = step => ConfirmRecipeStep(recipe, step)
+            };
+            RecipeRunResult result = await RecipePipelineRunner.RunAsync(recipe, deps);
+            if (result.ImagePng is { Length: > 0 } png)
+            {
+                using var bmp = new Bitmap(new MemoryStream(png));
+                _currentRecordId = null;
+                PresentPng(png, $"{bmp.Width} × {bmp.Height} px · PNG · {recipe.Name}", StatusText.Text);
+            }
+            if (result.Cancelled)
+            {
+                if (wasVisible) ShowMain();
+                else StatusText.Text = Loc.Format("Status_RecipeCancelled", recipe.Name);
+            }
+            else if (result.Success)
+            {
+                string summary = result.SavedPath ?? result.Url
+                    ?? (result.TextResult is { Length: > 0 } text ? ShortenToastText(text) : Loc.Format("Status_RecipeDone", recipe.Name));
+                if (wasVisible) { ShowMain(); StatusText.Text = summary; }
+                else ShowSilentToast(summary);
+            }
+            else
+            {
+                string message = Loc.Format("Status_RecipeFailed", recipe.Name, result.Error ?? "");
+                if (wasVisible) { ShowMain(); StatusText.Text = message; }
+                else ShowSilentToast(message);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Recipe pipeline failed", ex);
+            if (wasVisible) ShowMain();
+            StatusText.Text = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private void ShowOnboarding()
@@ -652,6 +1096,18 @@ public partial class MainWindow : Window
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void WindowStateButton_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e) => UpdateWindowStateButton();
+
+    private void UpdateWindowStateButton()
+    {
+        if (WindowStateButton is null) return;
+        WindowStateButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
+        WindowStateButton.ToolTip = Loc.Get("Tooltip_MaximizeRestore");
+    }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
@@ -782,19 +1238,41 @@ public partial class MainWindow : Window
 
     // ----- Capture flows -----
 
-    private Task RunDelayAsync()
+    private async Task RunDelayAsync()
     {
         int ms = _settings.EffectiveDelayMilliseconds;
-        if (ms <= 0) return Task.CompletedTask;
-        return ms >= 1000 && ms % 1000 == 0
-            ? CountdownWindow.RunAsync(ms / 1000)
-            : Task.Delay(ms);
+        if (ms > 0)
+        {
+            if (ms >= 1000 && ms % 1000 == 0)
+                await CountdownWindow.RunAsync(ms / 1000);
+            else
+                await Task.Delay(ms);
+        }
+        await RunWaitForStabilizationAsync();
+    }
+
+    private async Task RunWaitForStabilizationAsync()
+    {
+        if (!_settings.CaptureWaitEnabled) return;
+        try
+        {
+            var rect = new Drawing.Rectangle(
+                WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY,
+                WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+            ScreenStabilizer stabilizer = ScreenStabilizer.ForScreenRectangle(rect);
+            await stabilizer.WaitUntilStableAsync(_settings.CaptureWaitTimeoutMs, _settings.CaptureWaitStableMs);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("CaptureWait failed: " + ex.Message);
+        }
     }
 
     private async Task StartRegionCaptureAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        using IDisposable ocrPause = _ocrIndexer.PauseScope();
         bool wasVisible = IsVisible;
         // Resolve foreground title/process BEFORE hiding PrintSync (M12 {title}/{app} tokens).
         (string fgTitle, string fgApp) = WindowCapture.GetForegroundTitleAndApp();
@@ -977,10 +1455,11 @@ public partial class MainWindow : Window
             await Task.Delay(140);
 
             var windows = WindowCapture.GetWindows();
-            var overlay = new WindowPickOverlay(windows);
+            var overlay = new WindowPickOverlay(windows, _settings);
             bool? ok = overlay.ShowDialog();
             WindowInfo? selected = overlay.SelectedWindow;
-            if (ok != true || selected is null)
+            Drawing.Rectangle? snappedRect = overlay.SelectedRect;
+            if (ok != true || (selected is null && snappedRect is null))
             {
                 if (wasVisible) ShowMain();
                 return;
@@ -988,8 +1467,16 @@ public partial class MainWindow : Window
 
             await RunDelayAsync();
             if (IsVisible) Hide();
-            using Bitmap bmp = WindowCapture.Capture(selected, _settings);
-            await SetCaptureAsync(bmp, Loc.Get("Mode_Window"), selected.Title, selected.ProcessName, postOverride);
+            if (snappedRect is Drawing.Rectangle snap)
+            {
+                using Bitmap bmp = ScreenCapture.CaptureRegion(snap.X, snap.Y, snap.Width, snap.Height, _settings.CaptureMousepointer);
+                await SetCaptureAsync(bmp, Loc.Get("Mode_Window"), selected?.Title ?? "", selected?.ProcessName ?? "", postOverride);
+            }
+            else
+            {
+                using Bitmap bmp = WindowCapture.Capture(selected!, _settings);
+                await SetCaptureAsync(bmp, Loc.Get("Mode_Window"), selected!.Title, selected.ProcessName, postOverride);
+            }
         }
         catch (Exception ex)
         {
@@ -1006,6 +1493,7 @@ public partial class MainWindow : Window
     {
         if (_busy) return;
         _busy = true;
+        using IDisposable ocrPause = _ocrIndexer.PauseScope();
         bool wasVisible = IsVisible;
         try
         {
@@ -1110,10 +1598,141 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void TextMode_Click(object sender, RoutedEventArgs e) => await StartTextModeCaptureAsync();
+
+    private async Task StartTextModeCaptureAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        using IDisposable ocrPause = _ocrIndexer.PauseScope();
+        bool wasVisible = IsVisible;
+        Window? indicator = null;
+        try
+        {
+            if (IsVisible) Hide();
+            await RunDelayAsync();
+            using Bitmap screen = ScreenCapture.CaptureVirtualScreen();
+            byte[] png = ScreenCapture.ToPng(screen);
+            BitmapSource source = ScreenCapture.ToBitmapSource(screen);
+            indicator = ShowTextModeIndicator();
+            OcrResult ocr;
+            try { ocr = await _ocr.RecognizeAsync(png); }
+            finally { CloseTextModeIndicator(indicator); indicator = null; }
+
+            List<OcrBlock> blocks = (ocr.Blocks ?? []).Where(b => !string.IsNullOrWhiteSpace(b.Text) && b.Width > 0 && b.Height > 0).ToList();
+            if (blocks.Count == 0)
+            {
+                if (wasVisible) ShowMain();
+                else ShowSilentToast(Loc.Get("TextMode_NoText"));
+                return;
+            }
+
+            var overlay = new TextSelectOverlayWindow(source, blocks);
+            bool? ok = overlay.ShowDialog();
+            if (ok == true && !string.IsNullOrWhiteSpace(overlay.UrlToOpen))
+            {
+                string url = overlay.UrlToOpen!;
+                if (Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                    string openedMsg = Loc.Format("TextMode_UrlOpened", ShortenToastText(url));
+                    if (wasVisible) { ShowMain(); StatusText.Text = openedMsg; }
+                    else ShowSilentToast(openedMsg);
+                }
+                else if (wasVisible) ShowMain();
+                return;
+            }
+
+            if (ok == true && !string.IsNullOrWhiteSpace(overlay.SelectedText))
+            {
+                string text = overlay.SelectedText!;
+                await ClipboardHelper.CopyTextAsync(text);
+                string copiedMsg = Loc.Format("TextMode_CopiedToast", ShortenToastText(text));
+                if (wasVisible)
+                {
+                    ShowMain();
+                    StatusText.Text = copiedMsg;
+                }
+                else if (_settings.TextModePostAction == AppSettings.TextModeCopyAndShow)
+                {
+                    StatusText.Text = copiedMsg;
+                    ShowMain();
+                }
+                else ShowSilentToast(copiedMsg);
+                return;
+            }
+
+            if (wasVisible) ShowMain();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Screen text mode failed", ex);
+            CloseTextModeIndicator(indicator);
+            if (wasVisible) ShowMain();
+            else ShowSilentToast(Loc.Format("Error_CaptureFailed", ex.Message));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string ShortenToastText(string text)
+    {
+        string flat = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        while (flat.Contains("  ", StringComparison.Ordinal)) flat = flat.Replace("  ", " ");
+        return flat.Length <= 60 ? flat : flat[..60] + "…";
+    }
+
+    private static Window? ShowTextModeIndicator()
+    {
+        try
+        {
+            var text = new System.Windows.Controls.TextBlock
+            {
+                Text = Loc.Get("TextMode_Recognizing"),
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF2, 0xF1, 0xEC)),
+                FontSize = 14,
+                FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold")
+            };
+            var border = new System.Windows.Controls.Border
+            {
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xE6, 0x0B, 0x0D, 0x12)),
+                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x66, 0xE8, 0xD8, 0xA6)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(20, 12, 20, 12),
+                Child = text
+            };
+            var window = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = System.Windows.Media.Brushes.Transparent,
+                Topmost = true,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                Content = border
+            };
+            window.Show();
+            return window;
+        }
+        catch { return null; }
+    }
+
+    private static void CloseTextModeIndicator(Window? window)
+    {
+        try { window?.Close(); } catch { }
+    }
+
     private async Task CaptureClipboardImageAsync(PostCaptureRequest? postOverride = null)
     {
         if (_busy) return;
         _busy = true;
+        using IDisposable ocrPause = _ocrIndexer.PauseScope();
         bool wasVisible = IsVisible;
         try
         {
@@ -1147,11 +1766,15 @@ public partial class MainWindow : Window
     private sealed record PostCaptureRequest(string Mode, List<string>? Destinations = null);
 
     private async Task SetCaptureAsync(Bitmap bmp, string mode, string title, string appName = "",
-        PostCaptureRequest? postOverride = null, bool forceShowMain = false)
+        PostCaptureRequest? postOverride = null, bool forceShowMain = false, bool saveCaptureToFolder = true)
     {
         byte[] png = ScreenCapture.ToPng(bmp);
         string info = $"{bmp.Width} × {bmp.Height} px · PNG · {mode}";
-        string status = Loc.Format("Status_CapturedSaved", mode);
+        string status = Loc.Format("Status_CapturedOnly", mode);
+        string? automaticSaveError = null;
+        string? librarySaveError = null;
+        _currentRecordId = null;
+        HideQrBanner();
 
         NotificationSoundHelper.PlayCameraSound(_settings);
 
@@ -1170,25 +1793,75 @@ public partial class MainWindow : Window
 
         if (_settings.SaveToLibrary)
         {
+            CaptureRecord? record = null;
             try
             {
-                CaptureRecord record = _history.Add(png, bmp.Width, bmp.Height, mode ?? "", title ?? "");
-                ctx.SourceRecordId = record.Id;
-                ctx.LibraryFilePath = record.FilePath;
-                AddToRecent(record);
+                record = _history.Add(png, bmp.Width, bmp.Height, mode ?? "", title ?? "", appName ?? "");
+                status = Loc.Format("Status_CapturedSaved", mode ?? "");
             }
             catch (Exception ex)
             {
-                status = Loc.Format("Status_CapturedLibraryFailed", mode ?? "", ex.Message);
+                AppLog.Error("Failed to save the capture to Library", ex);
+                librarySaveError = Loc.Format("Status_CapturedLibraryFailed", mode ?? "", ex.Message);
+                status = librarySaveError;
+            }
+            if (record is not null)
+            {
+                ctx.SourceRecordId = record.Id;
+                ctx.LibraryFilePath = record.FilePath;
+                _currentRecordId = record.Id;
+                try { AddToRecent(record); }
+                catch (Exception ex) { AppLog.Warn("Failed to show the newly saved capture in Recent", ex); }
+                try { if (_settings.AutoOcrIndexing) _ocrIndexer.Enqueue(record.Id, record.FilePath); }
+                catch (Exception ex) { AppLog.Warn("Failed to queue background OCR for the new capture", ex); }
             }
         }
-        else
+
+        if (saveCaptureToFolder)
         {
-            _currentRecordId = null;
+            try
+            {
+                string? savedPath = await AutomaticCaptureSaveService.SaveAsync(ctx);
+                if (savedPath is not null)
+                {
+                    SaveSettings();
+                    if (librarySaveError is null)
+                        status = Loc.Format("Status_CapturedToFolder", mode ?? "", savedPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Failed to automatically save the capture to the output folder", ex);
+                automaticSaveError = Loc.Format("Status_AutoSaveFailed", ex.Message);
+                status = automaticSaveError;
+            }
         }
 
         PresentPng(png, info, status);
+
+        // M20.1 opt-in QR/barcode scan: never opens links automatically, stores text for Library search.
+        if (_settings.ScanQrOnCapture)
+        {
+            try
+            {
+                IReadOnlyList<DecodedCode> codes = await Task.Run(
+                    () => BarcodeService.Decode(bmp, _settings.ScanQrFormats));
+                if (codes.Count > 0)
+                {
+                    string joined = string.Join(Environment.NewLine, codes.Select(c => c.Text));
+                    ShowQrBanner(codes[0].Text);
+                    if (_currentRecordId is { } qrId) _history.SetQrText(qrId, joined);
+                }
+            }
+            catch (Exception ex) { AppLog.Warn("QR/barcode scan on capture failed", ex); }
+        }
+
         await RunPostCaptureAsync(ctx, postOverride, forceShowMain);
+        if (automaticSaveError is not null || librarySaveError is not null)
+        {
+            StatusText.Text = string.Join(" · ", new[] { automaticSaveError, librarySaveError }.OfType<string>());
+            ShowMain();
+        }
     }
 
     private DestinationDependencies BuildDestinationDeps() => new()
@@ -1215,7 +1888,7 @@ public partial class MainWindow : Window
 
         if (mode == AppSettings.PostModePicker)
         {
-            var available = dispatcher.GetAvailableInOrder(ctx.Settings, ctx, DestinationCatalog.PickerOrder);
+            var available = dispatcher.GetAvailableInOrder(ctx.Settings, ctx, DestinationCatalog.BuildPickerOrder(ctx.Settings));
             // Owner intentionally left null so closing/dismissing the Picker never reactivates MainWindow.
             var picker = new DestinationPickerWindow(ctx, available);
             bool? ok = picker.ShowDialog();
@@ -1261,7 +1934,7 @@ public partial class MainWindow : Window
                 ? string.Join("\n", summary.Errors)
                 : summary.LastMessage ?? Loc.Get("Dest_SavedInLibrary");
 
-            string? toastFile = summary.LastOutputPath ?? ctx.LibraryFilePath ?? ctx.OutputPath;
+            string? toastFile = summary.LastOutputPath ?? ctx.OutputPath ?? ctx.LibraryFilePath;
             byte[] pngSnapshot = ctx.PngBytes;
             string? url = summary.LastUrl;
             ToastManager.Show(
@@ -1270,7 +1943,7 @@ public partial class MainWindow : Window
                 ScreenCapture.FromPng(pngSnapshot),
                 toastFile,
                 url,
-                () => _ = OpenBytesInEditorWindowAsync(pngSnapshot, ctx.Title),
+                () => _ = OpenBytesInEditorWindowAsync(pngSnapshot, ctx.Title, ctx.SourceRecordId),
                 msg => StatusText.Text = msg);
         }
     }
@@ -1282,21 +1955,109 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private Task<byte[]?> OpenEditorForPipelineAsync(ExportContext ctx)
+    private sealed class ProtectedSidecarStore(string reason) : IEditorProjectSidecarStore
     {
-        CaptureRecord? record = ctx.SourceRecordId is { } srcId ? _history.GetById(srcId) : null;
-        string mode = string.IsNullOrWhiteSpace(record?.Mode) ? Loc.Get("Mode_Edited") : record!.Mode;
-        EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
-            ? new EditorSessionController(new HistoryEditorCaptureStore(_history), record, mode, ctx.Title ?? "")
-            : null;
-
-        return RunEditorModalAsync(ctx.PngBytes, ctx.Title ?? "", session);
+        public void SaveSidecar(string recordFilePath, byte[] png, IReadOnlyList<Annotation> annotations) => throw new IOException(reason);
+        public void SaveSidecar(string recordFilePath, byte[] png, EditorDocument document) => throw new IOException(reason);
     }
 
-    private async Task OpenBytesInEditorWindowAsync(byte[] png, string title)
+    private EditorSessionController CreateEditorSession(CaptureRecord? record, string mode, string title, bool blockSidecarSave = false) =>
+        new(
+            new HistoryEditorCaptureStore(_history),
+            record,
+            mode,
+            title,
+            clearOcrTextProvider: () => true,
+            sidecarStore: !_settings.SaveEditableProjectsInLibrary ? null
+                : blockSidecarSave ? new ProtectedSidecarStore(Loc.Get("Editor_SidecarProtected"))
+                : new EditorProjectSidecarStore());
+
+    private EditorDocument? TryLoadLibraryProject(string recordFilePath, byte[] png, CaptureRecord? record, out string? warning, out bool blockSidecarSave)
+    {
+        warning = null;
+        blockSidecarSave = false;
+        if (!_settings.SaveEditableProjectsInLibrary) return null;
+        string sidecarPath = ProjectFileService.GetSidecarPath(recordFilePath);
+        if (!File.Exists(sidecarPath)) return null;
+        try
+        {
+            EditorDocument? document = ProjectFileService.LoadMatchingSidecar(sidecarPath, png, record?.EditableProjectState ?? -1);
+            if (document is not null) return document;
+            AppLog.Warn($"Editable sidecar is not current for the Library image: '{sidecarPath}'");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Could not load editable sidecar '{sidecarPath}': {ex.Message}");
+        }
+
+        try
+        {
+            string recoveryPath = ProjectFileService.PreserveUnmatchedSidecar(sidecarPath);
+            warning = Loc.Format("Editor_SidecarRecovered", recoveryPath);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Could not preserve editable sidecar '{sidecarPath}'", ex);
+            blockSidecarSave = File.Exists(sidecarPath);
+            warning = Loc.Format("Editor_SidecarRecoveryFailed", sidecarPath);
+        }
+        return null;
+    }
+
+    private CaptureRecord? ResolveEditorRecord(CaptureRecord? record, byte[] png, out bool detached)
+    {
+        detached = false;
+        if (record is null) return null;
+        try
+        {
+            if (File.Exists(record.FilePath) && File.ReadAllBytes(record.FilePath).AsSpan().SequenceEqual(png))
+                return record;
+        }
+        catch (Exception ex) { AppLog.Warn("Could not compare the preview with its Library image", ex); }
+        // Keep the displayed image as a separate copy rather than overwriting a newer or unavailable record.
+        detached = true;
+        return null;
+    }
+
+    private async Task<byte[]?> OpenEditorForPipelineAsync(ExportContext ctx)
+    {
+        CaptureRecord? record = ctx.SourceRecordId is { } srcId ? _history.GetById(srcId) : null;
+        record = ResolveEditorRecord(record, ctx.PngBytes, out bool detached);
+        if (detached)
+        {
+            ctx.SourceRecordId = null;
+            ctx.LibraryFilePath = null;
+        }
+        string mode = string.IsNullOrWhiteSpace(record?.Mode) ? Loc.Get("Mode_Edited") : record!.Mode;
+        string? warning = detached ? Loc.Get("Editor_PreviewDetached") : null;
+        bool blockSidecarSave = false;
+        EditorDocument? document = record is not null
+            ? TryLoadLibraryProject(record.FilePath, ctx.PngBytes, record, out warning, out blockSidecarSave)
+            : null;
+        EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
+            ? CreateEditorSession(record, mode, ctx.Title ?? "", blockSidecarSave)
+            : null;
+
+        byte[]? edited = await RunEditorModalAsync(ctx.PngBytes, ctx.Title ?? "", session, document, warning);
+        if (edited is not null && session?.CurrentRecord is { } saved)
+        {
+            ctx.SourceRecordId = saved.Id;
+            ctx.LibraryFilePath = saved.FilePath;
+        }
+        return edited;
+    }
+
+    private async Task OpenBytesInEditorWindowAsync(byte[] png, string title, long? sourceRecordId = null)
     {
         try
         {
+            CaptureRecord? record = sourceRecordId is long id ? _history.GetById(id) : null;
+            if (record is not null && File.Exists(record.FilePath))
+            {
+                png = await File.ReadAllBytesAsync(record.FilePath);
+                title = record.Title;
+            }
+            else record = null;
             using var ms = new MemoryStream(png, writable: false);
             using var bmp = new Bitmap(ms);
             await OpenEditorForPipelineAsync(new ExportContext
@@ -1305,7 +2066,9 @@ public partial class MainWindow : Window
                 PngBytes = png,
                 Width = bmp.Width,
                 Height = bmp.Height,
-                Title = title
+                Title = title,
+                SourceRecordId = record?.Id,
+                LibraryFilePath = record?.FilePath
             });
         }
         catch (Exception ex)
@@ -1318,51 +2081,49 @@ public partial class MainWindow : Window
     /// Runs EditorWindow modally bound to an optional <see cref="EditorSessionController"/>. Non-closing Save
     /// and Apply both update an existing Library record in place (never appending duplicate rows).
     /// </summary>
-    private Task<byte[]?> RunEditorModalAsync(byte[] png, string title, EditorSessionController? session)
+    private Task<byte[]?> RunEditorModalAsync(byte[] png, string title, EditorSessionController? session, EditorDocument? document = null, string? openWarning = null)
     {
         byte[]? lastSavedBytes = null;
         CaptureRecord? lastSavedRecord = null;
-
-        var editor = new EditorWindow(png, _settings, session, BuildDestinationDeps(), title, "PrintSync");
+        var editor = document is null
+            ? new EditorWindow(png, _settings, session, BuildDestinationDeps(), title, "PrintSync")
+            : new EditorWindow(document, _settings, session, BuildDestinationDeps(), title, "PrintSync");
         editor.SavedToLibrary += record =>
         {
-            try { lastSavedBytes = File.ReadAllBytes(record.FilePath); } catch { lastSavedBytes = null; }
             lastSavedRecord = record;
+            lastSavedBytes = null;
+            try { lastSavedBytes = File.ReadAllBytes(record.FilePath); }
+            catch (Exception ex) { AppLog.Warn("Could not refresh the preview after the Library save", ex); }
             RefreshRecentAfterLibrarySave(record);
             _currentRecordId = record.Id;
+            try { if (_settings.AutoOcrIndexing) _ocrIndexer.Enqueue(record.Id, record.FilePath); }
+            catch (Exception ex) { AppLog.Warn("Failed to queue background OCR after editor save", ex); }
         };
+        if (!string.IsNullOrWhiteSpace(openWarning)) editor.ShowInitialWarning(openWarning);
         if (IsVisible) editor.Owner = this;
         else editor.WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         bool? ok = editor.ShowDialog();
-        if (ok != true || editor.EditedPng is not byte[] edited) return Task.FromResult<byte[]?>(null);
-
-        string status = Loc.Get("Status_EditedSaved");
-        if (session is not null && (session.CurrentRecord is not null || _settings.SaveToLibrary))
+        if (ok != true || editor.EditedPng is not byte[] edited)
         {
-            try
+            if (lastSavedRecord is not null)
             {
-                if (lastSavedBytes is null || !lastSavedBytes.AsSpan().SequenceEqual(edited))
-                {
-                    int w, h;
-                    using (var ms = new MemoryStream(edited, writable: false))
-                    using (var bmp = new Bitmap(ms)) { w = bmp.Width; h = bmp.Height; }
-                    EditorSaveResult saved = session.Save(edited, w, h);
-                    lastSavedRecord = saved.Record;
-                }
-                if (lastSavedRecord is not null)
+                if (lastSavedBytes is not null)
                 {
                     _currentRecordId = lastSavedRecord.Id;
-                    RefreshRecentAfterLibrarySave(lastSavedRecord);
+                    PresentPng(lastSavedBytes, BuildInfoLine(lastSavedBytes), Loc.Get("Status_EditedSaved"));
+                }
+                else
+                {
+                    // The previous preview no longer represents this Library record; avoid editing it in place.
+                    _currentRecordId = null;
+                    StatusText.Text = Loc.Get("Status_SavedPreviewRefreshFailed");
                 }
             }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Failed to persist edited image to Library: " + ex.Message);
-                status = Loc.Format("Status_EditedLibraryFailed", ex.Message);
-            }
+            return Task.FromResult<byte[]?>(null);
         }
 
+        string status = Loc.Get(session is null ? "Status_EditedOnly" : "Status_EditedSaved");
         PresentPng(edited, BuildInfoLine(edited), status);
         return Task.FromResult<byte[]?>(edited);
     }
@@ -1373,6 +2134,20 @@ public partial class MainWindow : Window
         using (var ms = new MemoryStream(png, writable: false))
         using (var bmp = new Bitmap(ms)) { width = bmp.Width; height = bmp.Height; }
         return $"{width} × {height} px · PNG · {Loc.Get("Mode_Edited")}";
+    }
+
+    private void OnBackgroundOcrIndexed(long id, string text)
+    {
+        try
+        {
+            RecentItem? item = _allRecent.FirstOrDefault(r => r.Id == id);
+            if (item is not null) item.OcrText = text;
+            if (SearchBox.Text.Length > 0) ApplyRecentFilter();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Failed to refresh Library after background OCR: " + ex.Message);
+        }
     }
 
     private void RefreshRecentAfterLibrarySave(CaptureRecord record)
@@ -1423,6 +2198,7 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled = true;
         EditButton.IsEnabled = true;
         CopyTextButton.IsEnabled = true;
+        UpdatePrintButton();
         UpdateUploadButton();
     }
 
@@ -1431,9 +2207,16 @@ public partial class MainWindow : Window
         UploadButton.IsEnabled = _lastPng is not null && !_uploadBusy && UploadService.IsConfigured(_settings);
     }
 
+    private void UpdatePrintButton()
+    {
+        try { PrintButton.IsEnabled = _lastPng is not null && System.Drawing.Printing.PrinterSettings.InstalledPrinters.Count > 0; }
+        catch { PrintButton.IsEnabled = false; }
+    }
+
     private void ClearPreview()
     {
         _lastPng = null;
+        HideQrBanner();
         PreviewImage.Source = null;
         EmptyState.Visibility = Visibility.Visible;
         CaptureInfo.Text = Loc.Get("Status_ReadyLibrary");
@@ -1441,10 +2224,97 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled = false;
         EditButton.IsEnabled = false;
         CopyTextButton.IsEnabled = false;
+        UpdatePrintButton();
         UpdateUploadButton();
     }
 
+    private void ShowQrBanner(string text)
+    {
+        _currentQrText = text;
+        QrTextPreview.Text = text.Length > 160 ? text[..160] + "…" : text;
+        QrOpenButton.Visibility = BarcodeService.TryGetSafeHttpUrl(text, out _) ? Visibility.Visible : Visibility.Collapsed;
+        QrBanner.Visibility = Visibility.Visible;
+    }
+
+    private void HideQrBanner()
+    {
+        _currentQrText = "";
+        QrBanner.Visibility = Visibility.Collapsed;
+        QrOpenButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void QrOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (!BarcodeService.TryGetSafeHttpUrl(_currentQrText, out string url)) return;
+        if (MessageBox.Show(this, Loc.Format("Qr_OpenConfirm", url), Loc.Get("Qr_Title"),
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, Loc.Format("Qr_OpenFailed", ex.Message), Loc.Get("Qr_Title"),
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void QrCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentQrText.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(_currentQrText);
+            StatusText.Text = Loc.Get("Qr_Copied");
+        }
+        catch (Exception ex) { AppLog.Warn("Could not copy QR text to clipboard", ex); }
+    }
+
+    private void QrDismiss_Click(object sender, RoutedEventArgs e) => HideQrBanner();
+
     private void Edit_Click(object sender, RoutedEventArgs e) => OpenEditor();
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && e.Key == Key.P)
+        {
+            Print_Click(sender, e);
+            e.Handled = true;
+        }
+    }
+
+    private async void Print_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastPng is not { Length: > 0 } png) return;
+        try
+        {
+            int width, height;
+            using (var stream = new MemoryStream(png, writable: false))
+            using (var bitmap = new Bitmap(stream)) { width = bitmap.Width; height = bitmap.Height; }
+            CaptureRecord? record = _currentRecordId is { } id ? _history.GetById(id) : null;
+            var context = new ExportContext
+            {
+                Settings = _settings,
+                PngBytes = png,
+                Width = width,
+                Height = height,
+                Title = record?.Title ?? "",
+                AppName = "PrintSync",
+                Mode = record?.Mode ?? "Preview",
+                SourceRecordId = record?.Id,
+                LibraryFilePath = record?.FilePath
+            };
+            var dispatcher = new DestinationDispatcher(CoreDestinationFactory.CreateHandlers(BuildDestinationDeps()));
+            DestinationDispatchSummary summary = await dispatcher.RunAsync(_settings, context, ["print"]);
+            if (summary.Errors.Count > 0) StatusText.Text = string.Join(" · ", summary.Errors);
+            else if (!string.IsNullOrWhiteSpace(summary.LastMessage)) StatusText.Text = summary.LastMessage;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Print destination failed", ex);
+            StatusText.Text = ex.Message;
+        }
+    }
 
     private void OpenEditor()
     {
@@ -1452,11 +2322,18 @@ public partial class MainWindow : Window
         try
         {
             CaptureRecord? record = _currentRecordId is { } id ? _history.GetById(id) : null;
+            record = ResolveEditorRecord(record, _lastPng, out bool detached);
+            if (detached) _currentRecordId = null;
             string mode = string.IsNullOrWhiteSpace(record?.Mode) ? Loc.Get("Mode_Edited") : record!.Mode;
-            EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
-                ? new EditorSessionController(new HistoryEditorCaptureStore(_history), record, mode, record?.Title ?? "")
+            string? warning = detached ? Loc.Get("Editor_PreviewDetached") : null;
+            bool blockSidecarSave = false;
+            EditorDocument? document = record is not null
+                ? TryLoadLibraryProject(record.FilePath, _lastPng, record, out warning, out blockSidecarSave)
                 : null;
-            _ = RunEditorModalAsync(_lastPng, record?.Title ?? "", session);
+            EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
+                ? CreateEditorSession(record, mode, record?.Title ?? "", blockSidecarSave)
+                : null;
+            _ = RunEditorModalAsync(_lastPng, record?.Title ?? "", session, document, warning);
         }
         catch (Exception ex) { StatusText.Text = Loc.Format("Error_ReadEdited", ex.Message); }
     }
@@ -1492,12 +2369,18 @@ public partial class MainWindow : Window
     private async void OpenLastInEditor()
     {
         byte[]? png = _lastPng;
+        CaptureRecord? record = null;
         try
         {
-            string? latest = _history.GetLatestCaptureFilePath();
-            if (!string.IsNullOrWhiteSpace(latest) && File.Exists(latest)) png = await File.ReadAllBytesAsync(latest);
+            record = _history.GetRecent(1).FirstOrDefault();
+            if (record is not null && File.Exists(record.FilePath)) png = await File.ReadAllBytesAsync(record.FilePath);
             else if (png is null && !string.IsNullOrWhiteSpace(_settings.LastExportedFilePath) && File.Exists(_settings.LastExportedFilePath))
-                png = await File.ReadAllBytesAsync(_settings.LastExportedFilePath);
+            {
+                record = null;
+                using Bitmap exported = ScreenCapture.LoadBitmapAnyFormat(_settings.LastExportedFilePath);
+                png = ScreenCapture.ToPng(exported);
+            }
+            else record = null;
         }
         catch (Exception ex)
         {
@@ -1505,7 +2388,7 @@ public partial class MainWindow : Window
         }
 
         if (png is not null)
-            await OpenBytesInEditorWindowAsync(png, "");
+            await OpenBytesInEditorWindowAsync(png, record?.Title ?? "", record?.Id);
         else
             ShowSilentToast(Loc.Get("Status_NoLastCaptureToOpen"));
     }
@@ -1529,17 +2412,80 @@ public partial class MainWindow : Window
             foreach (UploadRecord u in uploads)
             {
                 string url = u.Url;
-                var item = new Forms.ToolStripMenuItem(Loc.Format("Uploads_CopyLinkFmt", Shorten(url, 46)))
+                string direct = u.DirectUrl;
+                string deleteToken = u.DeleteToken;
+                var item = new Forms.ToolStripMenuItem(Loc.Format("Uploads_CopyLinkFmt", Shorten(url.Length > 0 ? url : u.Provider, 40)))
                 {
                     ToolTipText = $"{u.Timestamp.ToLocalTime():yyyy-MM-dd HH:mm} · {u.Provider} · {url}"
                 };
-                item.Click += async (_, _) =>
+                var copyLink = new Forms.ToolStripMenuItem(Loc.Get("Uploads_CopyLink"));
+                copyLink.Enabled = url.Length > 0;
+                copyLink.Click += async (_, _) =>
                 {
                     bool ok = await ClipboardHelper.CopyTextAsync(url);
                     StatusText.Text = ok ? Loc.Get("Status_LinkCopiedShort") : Loc.Get("Status_ClipboardCopyFailed");
                 };
+                item.DropDownItems.Add(copyLink);
+
+                if (!string.IsNullOrWhiteSpace(direct) && !string.Equals(direct, url, StringComparison.OrdinalIgnoreCase))
+                {
+                    var copyDirect = new Forms.ToolStripMenuItem(Loc.Get("Uploads_CopyDirect"));
+                    copyDirect.Click += async (_, _) =>
+                    {
+                        bool ok = await ClipboardHelper.CopyTextAsync(direct);
+                        StatusText.Text = ok ? Loc.Get("Status_LinkCopiedShort") : Loc.Get("Status_ClipboardCopyFailed");
+                    };
+                    item.DropDownItems.Add(copyDirect);
+                }
+
+                var open = new Forms.ToolStripMenuItem(Loc.Get("Uploads_OpenBrowser"));
+                open.Enabled = Services.Scan.BarcodeService.TryGetSafeHttpUrl(url, out _);
+                open.Click += (_, _) =>
+                {
+                    if (Services.Scan.BarcodeService.TryGetSafeHttpUrl(url, out string safe))
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(safe) { UseShellExecute = true });
+                };
+                item.DropDownItems.Add(open);
+
+                if (u.Provider == "Imgur" && !string.IsNullOrWhiteSpace(deleteToken))
+                {
+                    item.DropDownItems.Add(new Forms.ToolStripSeparator());
+                    var delete = new Forms.ToolStripMenuItem(Loc.Get("Uploads_DeleteImgur"));
+                    delete.Click += async (_, _) =>
+                    {
+                        if (MessageBox.Show(this, Loc.Format("Uploads_DeleteImgurConfirm", url),
+                                Loc.Get("Uploads_Title"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                        try
+                        {
+                            var client = new Services.Integrations.ImgurClient();
+                            await client.DeleteAsync(deleteToken, Services.Integrations.ImgurClient.ConfigFrom(_settings));
+                            _history.DeleteUpload(u.Id);
+                            StatusText.Text = Loc.Get("Uploads_Deleted");
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(this, Loc.Format("Uploads_DeleteFailed", ex.Message), "PrintSync",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    };
+                    item.DropDownItems.Add(delete);
+                }
+
+                var removeLocal = new Forms.ToolStripMenuItem(Loc.Get("Uploads_RemoveLocal"));
+                removeLocal.Click += (_, _) => { _history.DeleteUpload(u.Id); StatusText.Text = Loc.Get("Uploads_RemovedLocal"); };
+                item.DropDownItems.Add(removeLocal);
                 menu.Items.Add(item);
             }
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            var clear = new Forms.ToolStripMenuItem(Loc.Get("Uploads_ClearLocal"));
+            clear.Click += (_, _) =>
+            {
+                if (MessageBox.Show(this, Loc.Get("Uploads_ClearLocalConfirm"), Loc.Get("Uploads_Title"),
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                _history.ClearUploads();
+                StatusText.Text = Loc.Get("Uploads_RemovedLocal");
+            };
+            menu.Items.Add(clear);
         }
 
         menu.Closed += (_, _) =>
@@ -1627,6 +2573,7 @@ public partial class MainWindow : Window
                 Filter = "GIF image (*.gif)|*.gif",
                 DefaultExt = ".gif",
                 AddExtension = true,
+                InitialDirectory = Directory.Exists(_settings.EffectiveOutputDirectory) ? _settings.EffectiveOutputDirectory : null,
                 FileName = _settings.BuildFileName(DateTime.Now) + ".gif"
             };
             if (dialog.ShowDialog(this) != true) return;
@@ -1649,38 +2596,151 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Recipes_Click(object sender, RoutedEventArgs e)
+    private void More_Click(object sender, RoutedEventArgs e)
     {
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
         DarkMenuRenderer.Apply(menu);
 
+        var scrolling = new Forms.ToolStripMenuItem(Loc.Get("Action_Scrolling"))
+        {
+            ToolTipText = Loc.Get("Tooltip_Scrolling")
+        };
+        scrolling.Click += (_, _) => _ = StartScrollingCaptureAsync();
+        menu.Items.Add(scrolling);
+
+        var gif = new Forms.ToolStripMenuItem(Loc.Get("Action_RecordGif"))
+        {
+            ToolTipText = Loc.Get("Tooltip_RecordGif")
+        };
+        gif.Click += (_, _) => _ = StartRecordGifAsync();
+        menu.Items.Add(gif);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var collage = new Forms.ToolStripMenuItem(Loc.Get("Action_Collage"))
+        {
+            ToolTipText = Loc.Get("Tooltip_Collage")
+        };
+        collage.Click += (_, _) => _ = OpenCollageAsync();
+        menu.Items.Add(collage);
+
+        var video = new Forms.ToolStripMenuItem(Loc.Get("Action_RecordVideo"))
+        {
+            ToolTipText = Loc.Get("Tooltip_RecordVideo")
+        };
+        video.Click += (_, _) => _ = StartRecordVideoAsync();
+        menu.Items.Add(video);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var recipes = new Forms.ToolStripMenuItem(Loc.Get("Action_Recipes"));
         if (_settings.Recipes.Count == 0)
-        {
-            menu.Items.Add(new Forms.ToolStripMenuItem(Loc.Get("Menu_NoRecipes")) { Enabled = false });
-        }
+            recipes.DropDownItems.Add(new Forms.ToolStripMenuItem(Loc.Get("Menu_NoRecipes")) { Enabled = false });
         else
-        {
             foreach (CaptureRecipe recipe in _settings.Recipes)
             {
                 CaptureRecipe captured = recipe;
                 var item = new Forms.ToolStripMenuItem(captured.Name) { ToolTipText = captured.Mode };
                 item.Click += (_, _) => _ = RunRecipeAsync(captured);
-                menu.Items.Add(item);
+                recipes.DropDownItems.Add(item);
             }
-            menu.Items.Add(new Forms.ToolStripSeparator());
-        }
 
         var manage = new Forms.ToolStripMenuItem(Loc.Get("Menu_ManageRecipes"));
         manage.Click += (_, _) => OpenSettings();
-        menu.Items.Add(manage);
+        recipes.DropDownItems.Add(new Forms.ToolStripSeparator());
+        recipes.DropDownItems.Add(manage);
+        menu.Items.Add(recipes);
 
-        Point origin = RecipesButton.TranslatePoint(new Point(0, RecipesButton.ActualHeight), this);
+        Point origin = MoreButton.TranslatePoint(new Point(0, MoreButton.ActualHeight), this);
         Point screen = PointToScreen(origin);
         menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
     }
 
+    private async Task StartRecordVideoAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            Hide();
+            await RunDelayAsync();
+            using (Bitmap screen = ScreenCapture.CaptureVirtualScreen())
+            {
+                var overlay = new CaptureOverlay(ScreenCapture.ToBitmapSource(screen));
+                if (overlay.ShowDialog() != true || overlay.SelectedPixelRect is not Int32Rect rect)
+                {
+                    ShowMain();
+                    return;
+                }
+                int sx = WindowCapture.VirtualScreenX + rect.X;
+                int sy = WindowCapture.VirtualScreenY + rect.Y;
+
+                string outputDir = _settings.EffectiveOutputDirectory;
+                Directory.CreateDirectory(outputDir);
+                string path = Path.Combine(outputDir, _settings.BuildFileName(DateTime.Now) + ".mp4");
+                var options = new VideoRecorderOptions(
+                    sx, sy, rect.Width, rect.Height,
+                    _settings.VideoFps, _settings.VideoBitrateMbps,
+                    _settings.VideoIncludeCursor, _settings.VideoCaptureSystemAudio, _settings.VideoCaptureMic,
+                    path);
+
+                var hud = new VideoRecorderWindow(options)
+                {
+                    Left = Math.Max(10, sx + rect.Width - 400),
+                    Top = Math.Max(10, sy + 10)
+                };
+                hud.Show();
+                await hud.RecordingTask;
+
+                if (hud.ErrorMessage is { Length: > 0 } err)
+                {
+                    MessageBox.Show(this, Loc.Format("Error_CaptureFailed", err), "PrintSync",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else if (hud.OutputPath is { Length: > 0 } saved)
+                {
+                    StatusText.Text = Loc.Format("Status_VideoSaved", saved);
+                    string message = Loc.Format("Status_VideoSaved", saved);
+                    if (hud.AudioWarning is { Length: > 0 } warn) message += "\n\n" + warn;
+                    if (MessageBox.Show(this, message + "\n\n" + Loc.Get("Video_OpenFolder"),
+                            Loc.Get("Video_Title"), MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                        RevealInExplorer(saved);
+                }
+            }
+            ShowMain();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Loc.Format("Error_CaptureFailed", ex.Message);
+            ShowMain();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenCollageAsync()
+    {
+        try
+        {
+            var dialog = new CollageWindow(_settings, _history.GetRecent(20), _history.LibraryDirectory) { Owner = this };
+            if (dialog.ShowDialog() != true || dialog.ResultPng is not { Length: > 0 } png) return;
+            using var ms = new MemoryStream(png, writable: false);
+            using var bmp = new Bitmap(ms);
+            await SetCaptureAsync(bmp, Loc.Get("Collage_Title"), "");
+            StatusText.Text = Loc.Get("Collage_Saved");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Could not create collage", ex);
+            MessageBox.Show(this, Loc.Format("Collage_Failed", ex.Message), "PrintSync",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private async Task RunRecipeAsync(CaptureRecipe recipe)
     {
+        if (recipe.HasCustomSteps)
+        {
+            await RunRecipePipelineAsync(recipe);
+            return;
+        }
         if (_busy) return;
         int previousDelaySec = _settings.DelaySeconds;
         int previousDelayMs = _settings.DelayMilliseconds;
@@ -1804,34 +2864,24 @@ public partial class MainWindow : Window
         var dialog = new SaveFileDialog
         {
             Title = Loc.Get("Dialog_SaveCapture"),
-            Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg)|*.jpg|WebP image (*.webp)|*.webp",
-            FilterIndex = defaultFormat switch
-            {
-                ExportFormat.Jpeg => 2,
-                ExportFormat.Webp => 3,
-                _ => 1
-            },
-            DefaultExt = ImageEncoder.Extension(defaultFormat),
+            Filter = SaveDialogFormats.BuildFilter(),
+            FilterIndex = SaveDialogFormats.GetFilterIndex(defaultFormat),
+            DefaultExt = "." + ImageEncoder.Extension(defaultFormat),
             AddExtension = true,
+            InitialDirectory = Directory.Exists(_settings.EffectiveOutputDirectory) ? _settings.EffectiveOutputDirectory : null,
             FileName = _settings.BuildFileName(DateTime.Now)
         };
         if (dialog.ShowDialog(this) != true) return;
-        ExportFormat format = dialog.FilterIndex switch
-        {
-            2 => ExportFormat.Jpeg,
-            3 => ExportFormat.Webp,
-            _ => ExportFormat.Png
-        };
+        string path = SaveDialogFormats.NormalizePath(dialog.FileName, SaveDialogFormats.GetFormatAtFilterIndex(dialog.FilterIndex));
+        ExportFormat format = SaveDialogFormats.FormatForExtension(path, defaultFormat);
         try
         {
-            byte[] encoded = ImageEncoder.Encode(_lastPng, format);
-            string path = Path.ChangeExtension(dialog.FileName, ImageEncoder.Extension(format));
+            var options = QualityPromptHelper.ApplyInteractiveQuality(_settings, format, this);
+            if (options is null) return;
+            byte[] encoded = ImageEncoder.Encode(_lastPng, format, options, new PrintSync.Services.Integrations.ProcessRunner());
             File.WriteAllBytes(path, encoded);
-            if (_settings.TemplateUsesCounter)
-            {
-                _settings.AdvanceFilenameCounter();
-                SaveSettings();
-            }
+            DestinationSaveHelper.RecordAfterExport(_settings, path);
+            SaveSettings();
             StatusText.Text = Loc.Format("Status_Saved", ImageEncoder.DisplayName(format), path);
         }
         catch (Exception ex)
@@ -1977,11 +3027,15 @@ public partial class MainWindow : Window
                 return;
             }
             byte[] png = File.ReadAllBytes(path);
-            _currentRecordId = item.Id;
+            record = ResolveEditorRecord(record, png, out bool detached);
+            _currentRecordId = detached ? null : item.Id;
             string mode = record?.Mode ?? item.Mode;
             string title = record?.Title ?? item.Title;
-            var session = new EditorSessionController(new HistoryEditorCaptureStore(_history), record, mode, title);
-            _ = RunEditorModalAsync(png, title, session);
+            string? warning = detached ? Loc.Get("Editor_PreviewDetached") : null;
+            bool blockSidecarSave = false;
+            EditorDocument? document = detached ? null : TryLoadLibraryProject(path, png, record, out warning, out blockSidecarSave);
+            EditorSessionController session = CreateEditorSession(record, mode, title, blockSidecarSave);
+            _ = RunEditorModalAsync(png, title, session, document, warning);
         }
         catch (Exception ex)
         {

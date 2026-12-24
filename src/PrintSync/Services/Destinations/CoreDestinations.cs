@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 using PrintSync.Services.Export;
+using PrintSync.Services.Integrations;
 using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Ocr;
@@ -13,20 +14,10 @@ namespace PrintSync.Services.Destinations;
 internal static class DestinationSaveHelper
 {
     public static ExportFormat FormatForExtension(string path, ExportFormat fallback) =>
-        Path.GetExtension(path)?.ToLowerInvariant() switch
-        {
-            ".jpg" or ".jpeg" => ExportFormat.Jpeg,
-            ".webp" => ExportFormat.Webp,
-            ".png" => ExportFormat.Png,
-            _ => fallback
-        };
+        SaveDialogFormats.FormatForExtension(path, fallback);
 
-    public static string NormalizeExportExtension(string path, ExportFormat fallback)
-    {
-        string ext = Path.GetExtension(path)?.ToLowerInvariant() ?? "";
-        if (ext is ".png" or ".jpg" or ".jpeg" or ".webp") return path;
-        return Path.ChangeExtension(path, "." + ImageEncoder.Extension(fallback));
-    }
+    public static string NormalizeExportExtension(string path, ExportFormat fallback) =>
+        SaveDialogFormats.NormalizePath(path, fallback);
 
     public static string BuildBaseName(AppSettings settings, ExportContext ctx) =>
         settings.BuildFileName(new FilenameContext
@@ -44,18 +35,17 @@ internal static class DestinationSaveHelper
     {
         string dir = initialDir ?? "";
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
-            dir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+        {
+            dir = AppSettings.DefaultOutputDirectory;
+            try { Directory.CreateDirectory(dir); }
+            catch { dir = Environment.GetFolderPath(Environment.SpecialFolder.Desktop); }
+        }
 
         return new SaveFileDialog
         {
             Title = Localizer.Instance.Get("Dialog_SaveCapture"),
-            Filter = "PNG image (*.png)|*.png|JPEG image (*.jpg)|*.jpg|WebP image (*.webp)|*.webp",
-            FilterIndex = defaultFormat switch
-            {
-                ExportFormat.Jpeg => 2,
-                ExportFormat.Webp => 3,
-                _ => 1
-            },
+            Filter = SaveDialogFormats.BuildFilter(),
+            FilterIndex = SaveDialogFormats.GetFilterIndex(defaultFormat),
             DefaultExt = "." + ImageEncoder.Extension(defaultFormat),
             AddExtension = true,
             InitialDirectory = dir,
@@ -63,19 +53,19 @@ internal static class DestinationSaveHelper
         };
     }
 
-    public static ExportFormat FormatFromFilterIndex(int index) => index switch
-    {
-        2 => ExportFormat.Jpeg,
-        3 => ExportFormat.Webp,
-        _ => ExportFormat.Png
-    };
+    public static ExportFormat FormatFromFilterIndex(int index) => SaveDialogFormats.GetFormatAtFilterIndex(index);
 
-    public static void PersistAfterExport(AppSettings settings, string path)
+    public static void RecordAfterExport(AppSettings settings, string path)
     {
         settings.LastExportedFilePath = path;
         string? dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrWhiteSpace(dir)) settings.LastExportDirectory = dir;
         if (settings.TemplateUsesCounter) settings.AdvanceFilenameCounter();
+    }
+
+    public static void PersistAfterExport(AppSettings settings, string path)
+    {
+        RecordAfterExport(settings, path);
         try { settings.Save(); }
         catch (Exception ex) { AppLog.Warn("Failed to persist settings after export: " + ex.Message); }
     }
@@ -116,6 +106,13 @@ public sealed class OpenEditorDestinationHandler : IDestinationHandler
 
 public sealed class SaveDirectDestinationHandler : IDestinationHandler
 {
+    private readonly Action<AppSettings, string> _persistAfterSave;
+
+    public SaveDirectDestinationHandler() : this(DestinationSaveHelper.PersistAfterExport) { }
+
+    internal SaveDirectDestinationHandler(Action<AppSettings, string> persistAfterSave) =>
+        _persistAfterSave = persistAfterSave ?? throw new ArgumentNullException(nameof(persistAfterSave));
+
     public string Id => "save_direct";
 
     public bool IsAvailable(AppSettings settings, ExportContext ctx) =>
@@ -126,10 +123,22 @@ public sealed class SaveDirectDestinationHandler : IDestinationHandler
         AppSettings settings = ctx.Settings;
         ct.ThrowIfCancellationRequested();
 
+        ExportFormat defaultFormat = ImageEncoder.Parse(settings.ExportFormat);
+        string? automaticPath = ctx.GetCurrentAutomaticSavePath();
+        if (!string.IsNullOrWhiteSpace(automaticPath) && File.Exists(automaticPath)
+            && DestinationSaveHelper.FormatForExtension(automaticPath, defaultFormat) == defaultFormat)
+        {
+            ctx.OutputPath = automaticPath;
+            string? existingClipboard = null;
+            if (settings.CopyPathToClipboardOnSave && await ClipboardHelper.CopyTextAsync(automaticPath, ct))
+                existingClipboard = automaticPath;
+            return DestinationResult.Ok(Id, Localizer.Instance.Format("Status_SavedShort", Path.GetFileName(automaticPath)),
+                outputPath: automaticPath, clipboardText: existingClipboard);
+        }
+
         string directory = settings.EffectiveOutputDirectory;
         Directory.CreateDirectory(directory);
 
-        ExportFormat defaultFormat = ImageEncoder.Parse(settings.ExportFormat);
         string baseName = DestinationSaveHelper.BuildBaseName(settings, ctx);
 
         string? target = OutputPathResolver.Resolve(
@@ -146,11 +155,11 @@ public sealed class SaveDirectDestinationHandler : IDestinationHandler
 
         target = DestinationSaveHelper.NormalizeExportExtension(target, defaultFormat);
         ExportFormat chosenFormat = DestinationSaveHelper.FormatForExtension(target, defaultFormat);
-        byte[] encoded = ImageEncoder.Encode(ctx.PngBytes, chosenFormat);
+        byte[] encoded = await ImageEncoder.EncodeAsync(ctx.PngBytes, chosenFormat, ImageEncodeOptions.FromSettings(settings), new ProcessRunner(), ct);
         await File.WriteAllBytesAsync(target, encoded, ct);
 
         ctx.OutputPath = target;
-        DestinationSaveHelper.PersistAfterExport(settings, target);
+        _persistAfterSave(settings, target);
 
         string? clipText = null;
         if (settings.CopyPathToClipboardOnSave && await ClipboardHelper.CopyTextAsync(target, ct))
@@ -182,9 +191,12 @@ public sealed class SaveAsDestinationHandler : IDestinationHandler
         if (!DestinationSaveHelper.ShowSaveDialogModal(Application.Current?.MainWindow!, dialog))
             return DestinationResult.Cancel(Id, Localizer.Instance.Get("Dest_Cancelled"));
 
-        string path = Path.ChangeExtension(dialog.FileName, ImageEncoder.Extension(DestinationSaveHelper.FormatFromFilterIndex(dialog.FilterIndex)));
+        string path = SaveDialogFormats.NormalizePath(dialog.FileName, DestinationSaveHelper.FormatFromFilterIndex(dialog.FilterIndex));
         ExportFormat format = DestinationSaveHelper.FormatForExtension(path, defaultFormat);
-        byte[] encoded = ImageEncoder.Encode(ctx.PngBytes, format);
+        ImageEncodeOptions? encodeOptions = QualityPromptHelper.ApplyInteractiveQuality(settings, format, Application.Current?.MainWindow);
+        if (encodeOptions is null)
+            return DestinationResult.Cancel(Id, Localizer.Instance.Get("Dest_Cancelled"));
+        byte[] encoded = await ImageEncoder.EncodeAsync(ctx.PngBytes, format, encodeOptions, new ProcessRunner(), ct);
         await File.WriteAllBytesAsync(path, encoded, ct);
 
         ctx.OutputPath = path;
@@ -314,6 +326,7 @@ public sealed class UploadDestinationHandler : IDestinationHandler
                 FileName = fileName,
                 Timestamp = DateTimeOffset.Now
             });
+            _deps.History?.TrimUploads(settings.MaxUploadHistory);
         }
         catch (Exception ex)
         {
@@ -337,14 +350,36 @@ public sealed class UploadDestinationHandler : IDestinationHandler
 
 public static class CoreDestinationFactory
 {
-    public static List<IDestinationHandler> CreateHandlers(DestinationDependencies deps) =>
-    [
-        new OpenEditorDestinationHandler(deps),
-        new SaveDirectDestinationHandler(),
-        new SaveAsDestinationHandler(),
-        new CopyImageDestinationHandler(),
-        new CopyOcrDestinationHandler(deps),
-        new CopyPathDestinationHandler(),
-        new UploadDestinationHandler(deps)
-    ];
+    public static List<IDestinationHandler> CreateHandlers(DestinationDependencies deps)
+    {
+        var handlers = new List<IDestinationHandler>
+        {
+            new OpenEditorDestinationHandler(deps),
+            new SaveDirectDestinationHandler(),
+            new SaveAsDestinationHandler(),
+            new CopyImageDestinationHandler(),
+            new CopyOcrDestinationHandler(deps),
+            new CopyPathDestinationHandler(),
+            new PrintDestinationHandler(),
+            new UploadDestinationHandler(deps)
+        };
+
+        AppSettings settings;
+        try { settings = deps.SettingsProvider() ?? new AppSettings(); }
+        catch { settings = new AppSettings(); }
+
+        if (DestinationRegistry.IsDestinationEnabled(settings, "imgur"))
+            handlers.Add(new ImgurDestinationHandler(deps));
+        if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.Office))
+            handlers.AddRange(OfficeDestinationHandler.CreateHandlers()
+                .Where(h => DestinationRegistry.IsDestinationEnabled(settings, h.Id)));
+
+        if (DestinationRegistry.IsModuleEnabled(settings, DestinationRegistry.ExternalCommands)
+            && settings.ExternalCommands is not null)
+            foreach (ExternalCommandDefinition definition in settings.ExternalCommands)
+                if (DestinationRegistry.IsDestinationEnabled(settings, ExternalCommandDestinationHandler.DestinationIdFor(definition.Id)))
+                    handlers.Add(new ExternalCommandDestinationHandler(definition));
+
+        return handlers;
+    }
 }

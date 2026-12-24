@@ -25,11 +25,13 @@ public static class LibraryFilter
         string? mode,
         string? filePath,
         DateTimeOffset timestamp,
-        string foldedQuery)
+        string foldedQuery,
+        string? qrText = null)
     {
         if (string.IsNullOrEmpty(foldedQuery)) return true;
 
         return ContainsFolded(ocrText, foldedQuery)
+            || ContainsFolded(qrText, foldedQuery)
             || ContainsFolded(title, foldedQuery)
             || ContainsFolded(mode, foldedQuery)
             || ContainsFolded(System.IO.Path.GetFileName(filePath ?? ""), foldedQuery)
@@ -40,7 +42,7 @@ public static class LibraryFilter
     }
 
     public static bool Matches(CaptureRecord record, string foldedQuery) =>
-        Matches(record.OcrText, record.Title, record.Mode, record.FilePath, record.Timestamp, foldedQuery);
+        Matches(record.OcrText, record.Title, record.Mode, record.FilePath, record.Timestamp, foldedQuery, record.QrText);
 
     private static bool ContainsFolded(string? value, string foldedQuery) =>
         !string.IsNullOrEmpty(value) &&

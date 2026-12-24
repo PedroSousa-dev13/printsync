@@ -1,0 +1,40 @@
+<Window x:Class="PrintSync.Views.VideoRecorderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PrintSync.Services.Localization"
+        Title="{local:Loc Video_Title}" Width="380" SizeToContent="Height" MinWidth="380"
+        WindowStartupLocation="Manual" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        Topmost="True" AllowsTransparency="True" Background="{DynamicResource OverlayTransparent}"
+        Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
+    <Border BorderBrush="{DynamicResource DangerBright}" BorderThickness="1.5" CornerRadius="12"
+            Background="{DynamicResource OverlayScrimEditor}" Padding="16">
+        <StackPanel>
+            <DockPanel MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="RecDot" Width="10" Height="10" Fill="{DynamicResource DangerBright}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{local:Loc Video_Title}" FontSize="14" FontFamily="Segoe UI Semibold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ElapsedText" Text="00:00" FontSize="14" FontFamily="Consolas"
+                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource WindowButton}" Content="✕" Click="Stop_Click" ToolTip="{local:Loc Video_Stop}"/>
+            </DockPanel>
+
+            <WrapPanel Margin="0,14,0,0">
+                <Button x:Name="PauseButton" Style="{StaticResource GhostAction}" Content="{local:Loc Video_Pause}"
+                        Click="Pause_Click" Padding="12,7" FontSize="12" Margin="0,0,6,6"/>
+                <Button x:Name="SystemAudioButton" Style="{StaticResource GhostAction}" Content="{local:Loc Video_SystemAudio}"
+                        Click="SystemAudio_Click" Padding="12,7" FontSize="12" Margin="0,0,6,6"/>
+                <Button x:Name="MicButton" Style="{StaticResource GhostAction}" Content="{local:Loc Video_Microphone}"
+                        Click="Mic_Click" Padding="12,7" FontSize="12" Margin="0,0,6,6"/>
+            </WrapPanel>
+
+            <TextBlock x:Name="WarningText" Foreground="{DynamicResource Warning}" FontSize="11" TextWrapping="Wrap"
+                       Margin="0,6,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="FileText" Foreground="{DynamicResource Dim}" FontSize="11" TextTrimming="CharacterEllipsis"
+                       Margin="0,6,0,0"/>
+
+            <Button Style="{StaticResource PrimaryAction}" Content="{local:Loc Video_Stop}" Click="Stop_Click"
+                    Padding="14,8" FontSize="13" HorizontalAlignment="Stretch" Margin="0,12,0,0"/>
+        </StackPanel>
+    </Border>
+</Window>

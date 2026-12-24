@@ -6,10 +6,12 @@ using System.Windows.Input;
 using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
+using PrintSync.Services.Config;
 using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
+using PrintSync.Services.Theme;
 
 namespace PrintSync.Views;
 
@@ -55,6 +57,92 @@ public partial class SettingsWindow : Window
     private readonly string _httpTokenProtected;
     private readonly string _webhookTokenProtected;
     private readonly string _s3SecretProtected;
+
+    /// <summary>Optional callback wired by MainWindow: queues OCR for Library captures without text and returns how many were queued.</summary>
+    public Func<int>? RequestOcrBackfill { get; set; }
+
+    /// <summary>Set when the user asks to open the full Recipes manager from the Recipes tab.</summary>
+    public bool OpenRecipesManagerRequested { get; private set; }
+
+    /// <summary>Set when a profile was imported and the dialog should close without applying stale controls.</summary>
+    public bool ProfileImported { get; private set; }
+
+    private void ManageRecipes_Click(object sender, RoutedEventArgs e)
+    {
+        OpenRecipesManagerRequested = true;
+        DialogResult = false;
+    }
+
+    private void OcrBackfill_Click(object sender, RoutedEventArgs e)
+    {
+        int queued = RequestOcrBackfill?.Invoke() ?? 0;
+        OcrBackfillStatusText.Text = Localizer.Instance.Format("Settings_OcrBackfillQueued", queued);
+    }
+
+    private void PrivacyAddDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        var current = AppSettings.NormalizePrivacyExcludedProcesses(
+            PrivacyExcludedBox.Text.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries),
+            useDefaultsWhenNull: false);
+        var merged = AppSettings.NormalizePrivacyExcludedProcesses(
+            current.Concat(AppSettings.DefaultPrivacyExcludedProcesses()),
+            useDefaultsWhenNull: false);
+        PrivacyExcludedBox.Text = string.Join(", ", merged);
+    }
+
+    private void ExportProfile_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Filter = "PrintSync profile (*.json)|*.json",
+            FileName = ProfileService.ProfileFileName,
+            Title = Localizer.Instance.Get("Settings_ExportProfile")
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var snapshot = AppSettings.Load();
+            ApplyTo(snapshot);
+            ProfileService.Export(snapshot, dialog.FileName);
+            MessageBox.Show(this, Localizer.Instance.Get("Settings_ExportProfileDone"),
+                "PrintSync", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, Localizer.Instance.Format("Settings_ExportProfileError", ex.Message),
+                "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ImportProfile_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Filter = "PrintSync profile (*.json)|*.json",
+            Title = Localizer.Instance.Get("Settings_ImportProfile")
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            AppSettings imported = ProfileService.ParseImport(dialog.FileName);
+            ProfileImportPreview preview = ProfileService.Describe(imported);
+            MessageBoxResult answer = MessageBox.Show(this,
+                Localizer.Instance.Format("Settings_ImportProfileConfirm",
+                    preview.HotkeyCount, preview.RecipeCount, preview.ExternalCommandCount, preview.ReplacementCount),
+                "PrintSync", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.OK) return;
+
+            ProfileService.CreateBackup(AppSettings.SettingsPath);
+            imported.Save();
+            ProfileImported = true;
+            DialogResult = false;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, Localizer.Instance.Format("Settings_ImportProfileError", ex.Message),
+                "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     public SettingsWindow(AppSettings settings)
     {
@@ -170,8 +258,19 @@ public partial class SettingsWindow : Window
         {
             AppSettings.ExportJpeg => FormatJpeg,
             AppSettings.ExportWebp => FormatWebp,
+            AppSettings.ExportBmp => FormatBmp,
+            AppSettings.ExportTiff => FormatTiff,
             _ => FormatPng
         }).IsChecked = true;
+        PrintPromptOptionsToggle.IsChecked = settings.PrintPromptOptions;
+        JpegQualityBox.Text = settings.JpegQuality.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        WebpQualityBox.Text = settings.WebpQuality.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        PngCompressionBox.Text = settings.PngCompression.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        PromptQualityToggle.IsChecked = settings.PromptQualityOnSave;
+        ReduceColorsToggle.IsChecked = settings.ReduceColorsTo256;
+        AutoReduceColorsToggle.IsChecked = settings.AutoReduceColors;
+        OptimizePngCommandBox.Text = settings.OptimizePngCommand;
+        OptimizePngArgsBox.Text = settings.OptimizePngCommandArguments;
 
         (UploadType switch
         {
@@ -198,10 +297,22 @@ public partial class SettingsWindow : Window
         PrintScreenToggle.IsChecked = settings.UsePrintScreenKey;
         StartupToggle.IsChecked = _startup.IsEnabled(_startup.BuildCommand());
 
-        // Live preview of language choice while editing settings.
+        // Live preview of language and theme choice while editing settings.
         LangSystem.Checked += (_, _) => PreviewLanguage(Localizer.SystemPreference);
         LangEn.Checked += (_, _) => PreviewLanguage(Localizer.English);
         LangPt.Checked += (_, _) => PreviewLanguage(Localizer.Portuguese);
+
+        string originalTheme = ThemeService.NormalizeTheme(settings.UiTheme);
+        (originalTheme switch
+        {
+            ThemeService.System => ThemeSystem,
+            ThemeService.Light => ThemeLight,
+            _ => ThemeDark
+        }).IsChecked = true;
+        ThemeSystem.Checked += (_, _) => ThemeService.Apply(ThemeService.System);
+        ThemeDark.Checked += (_, _) => ThemeService.Apply(ThemeService.Dark);
+        ThemeLight.Checked += (_, _) => ThemeService.Apply(ThemeService.Light);
+        Closed += (_, _) => ThemeService.Apply(originalTheme);
 
         LoadM12Fields(settings);
         TemplateBox.TextChanged += (_, _) => UpdateTitlePreview();
@@ -400,7 +511,11 @@ public partial class SettingsWindow : Window
             ? AppSettings.ExportJpeg
             : FormatWebp.IsChecked == true
                 ? AppSettings.ExportWebp
-                : AppSettings.ExportPng;
+                : FormatBmp.IsChecked == true
+                    ? AppSettings.ExportBmp
+                    : FormatTiff.IsChecked == true
+                        ? AppSettings.ExportTiff
+                        : AppSettings.ExportPng;
 
         UploadType = UploadWebhook.IsChecked == true
             ? AppSettings.UploadWebhook
@@ -505,6 +620,8 @@ public partial class SettingsWindow : Window
         settings.ExportFormat = ExportFormat;
         settings.UploadType = UploadType;
         settings.Language = UiLanguage;
+        settings.UiTheme = ThemeLight.IsChecked == true ? ThemeService.Light
+            : ThemeSystem.IsChecked == true ? ThemeService.System : ThemeService.Dark;
         settings.Hotkeys = Hotkeys.Normalize();
         settings.MaxHistory = MaxHistory;
         settings.GifDurationSeconds = GifDurationSeconds;
@@ -635,14 +752,72 @@ public partial class SettingsWindow : Window
 
         _autoPostDests.Clear();
         _autoPostDests.AddRange(AppSettings.NormalizeAutoPostDestinations(s.AutoPostDestinations));
+        LoadExternalCommandsTab(s);
         RefreshAutoPostList();
 
         SaveToLibraryToggle.IsChecked = s.SaveToLibrary;
+        SaveEditableProjectsToggle.IsChecked = s.SaveEditableProjectsInLibrary;
+        AutoOcrIndexToggle.IsChecked = s.AutoOcrIndexing;
+        ExcludeSensitiveOcrToggle.IsChecked = s.ExcludeSensitiveFromOcr;
+        PrivacyExcludedBox.Text = string.Join(", ", s.PrivacyExcludedProcesses);
+        McpEnabledToggle.IsChecked = s.McpEnabled;
+        McpAllowInteractiveRecipesToggle.IsChecked = s.McpAllowInteractiveRecipes;
+        NotifyOnMcpCaptureToggle.IsChecked = s.NotifyOnMcpCapture;
+        SelectComboByTag(TextModePostActionBox, AppSettings.NormalizeTextModePostAction(s.TextModePostAction));
+        SelectComboByTag(RdpModeBox, PrintSync.Services.Performance.PerformanceTuning.NormalizeRdpMode(s.OptimizeForRdp));
+        MinimizeWorkingSetToggle.IsChecked = s.MinimizeWorkingSetSize;
+        PrewarmOcrToggle.IsChecked = s.PrewarmOcr;
+        HideTrayIconToggle.IsChecked = s.HideTrayIcon;
+        DisableSettingsToggle.IsChecked = s.DisableSettings;
+        CaptureWaitToggle.IsChecked = s.CaptureWaitEnabled;
+        CaptureWaitTimeoutBox.Text = s.CaptureWaitTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        CaptureWaitStableBox.Text = s.CaptureWaitStableMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        UiSnappingToggle.IsChecked = s.UiSnappingEnabled;
+        UiExcludedProcessesBox.Text = string.Join(", ", s.UiAutomationExcludedProcesses);
+        ScanQrToggle.IsChecked = s.ScanQrOnCapture;
+        SelectComboByTag(ScanQrFormatsBox, AppSettings.NormalizeScanQrFormats(s.ScanQrFormats));
+        VideoFpsBox.Text = s.VideoFps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        VideoBitrateBox.Text = s.VideoBitrateMbps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        VideoCursorToggle.IsChecked = s.VideoIncludeCursor;
+        VideoSystemAudioToggle.IsChecked = s.VideoCaptureSystemAudio;
+        VideoMicToggle.IsChecked = s.VideoCaptureMic;
+
+        PluginsList.ItemsSource = DestinationRegistry.Modules.Select(m => new PluginRow
+        {
+            PluginId = m.PluginId,
+            DisplayName = Localizer.Instance.Get(m.DisplayNameKey),
+            Enabled = DestinationRegistry.IsModuleEnabled(s, m.PluginId)
+        }).ToList();
+        ExcludedDestinationsBox.Text = string.Join(", ", s.ExcludedDestinations);
+        MaxUploadHistoryBox.Text = s.MaxUploadHistory.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ImgurClientIdBox.Text = s.ImgurClientId;
+        ImgurAnonymousToggle.IsChecked = s.ImgurAnonymousAccess;
+        ImgurPageLinkToggle.IsChecked = s.ImgurUsePageLink;
+        ImgurCopyToggle.IsChecked = s.ImgurCopyLinkToClipboard;
+        ImgurTitleToggle.IsChecked = s.ImgurAddTitle;
+        ImgurFilenameToggle.IsChecked = s.ImgurAddFilename;
+        ImgurReduceColorsToggle.IsChecked = s.ImgurReduceColors;
+        SelectComboByTag(ImgurFormatBox, AppSettings.NormalizeImgurUploadFormat(s.ImgurUploadFormat));
+        ImgurQualityBox.Text = s.ImgurUploadJpegQuality.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ImgurApiUrlBox.Text = s.ImgurApiBaseUrl;
+        SelectComboByTag(OfficeTargetBox, AppSettings.NormalizeOfficeTargetDocument(s.OfficeTargetDocument));
+        SelectComboByTag(OfficeEmailFormatBox, AppSettings.NormalizeOfficeEmailFormat(s.OfficeOutlookEmailFormat));
+        SelectComboByTag(OfficeSlideLayoutBox, PrintSync.Services.Integrations.Office.OfficeExportService.SlideLayouts.ContainsKey(s.OfficePowerpointSlideLayout)
+            ? s.OfficePowerpointSlideLayout : "ppLayoutPictureWithCaption");
+        OfficeSubjectBox.Text = s.OfficeEmailSubjectPattern;
+        OfficeToBox.Text = s.OfficeEmailTo;
+        OfficeCcBox.Text = s.OfficeEmailCc;
+        OfficeBccBox.Text = s.OfficeEmailBcc;
+        OfficeWordAspectToggle.IsChecked = s.OfficeWordLockAspectRatio;
+        OfficePptAspectToggle.IsChecked = s.OfficePowerpointLockAspectRatio;
+        OfficeMeetingsToggle.IsChecked = s.OfficeOutlookAllowExportInMeetings;
         OutputDirectoryBox.Text = s.EffectiveOutputDirectory;
+        AutoSaveCapturesToggle.IsChecked = s.AutoSaveCapturesToFolder;
         CopyPathOnSaveToggle.IsChecked = s.CopyPathToClipboardOnSave;
         ClipFormatPng.IsChecked = s.ClipboardFormats.Contains("PNG");
         ClipFormatDib.IsChecked = s.ClipboardFormats.Contains("DIB");
         ClipFormatHtml.IsChecked = s.ClipboardFormats.Contains("HTML");
+        ClipFormatHtmlDataUrl.IsChecked = s.ClipboardFormats.Contains("HTMLDATAURL");
 
         CleanWindowTitlesToggle.IsChecked = s.CleanWindowTitles;
         _titleFixRules.Clear();
@@ -686,6 +861,7 @@ public partial class SettingsWindow : Window
             AutoPostAvailableBox.Items.Clear();
             foreach (string id in AppSettings.KnownPostDestinationIds)
                 AutoPostAvailableBox.Items.Add(new ComboBoxItem { Tag = id, Content = DestinationCatalog.LabelFor(id) });
+            AppendExternalCommandComboItems();
             AutoPostAvailableBox.SelectedIndex = selected >= 0 && selected < AutoPostAvailableBox.Items.Count ? selected : 0;
         }
 
@@ -729,25 +905,96 @@ public partial class SettingsWindow : Window
         "capture_window_pick" => Localizer.Instance.Get("TrayAct_CaptureWindowPick"),
         "capture_fullscreen" => Localizer.Instance.Get("TrayAct_CaptureFullscreen"),
         "capture_clipboard" => Localizer.Instance.Get("TrayAct_CaptureClipboard"),
+        "capture_text_mode" => Localizer.Instance.Get("TrayAct_TextMode"),
         "open_last_in_explorer" => Localizer.Instance.Get("TrayAct_OpenLastInExplorer"),
         "open_last_in_editor" => Localizer.Instance.Get("TrayAct_OpenLastInEditor"),
         "open_settings" => Localizer.Instance.Get("TrayAct_OpenSettings"),
         _ => Localizer.Instance.Get("TrayAct_None")
     };
 
+    private static int ClampIntText(string? text, int fallback, int min, int max) =>
+        int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int value)
+            ? Math.Clamp(value, min, max)
+            : Math.Clamp(fallback, min, max);
+
     private void ApplyM12ControlsTo(AppSettings s)
     {
         s.PostCaptureMode = AppSettings.NormalizePostCaptureMode(GetComboTag(PostCaptureModeBox));
+        SaveExternalCommandsTab(s);
         s.AutoPostDestinations = AppSettings.NormalizeAutoPostDestinations(_autoPostDests);
         s.SaveToLibrary = SaveToLibraryToggle.IsChecked == true;
+        s.SaveEditableProjectsInLibrary = SaveEditableProjectsToggle.IsChecked == true;
         s.OutputDirectory = string.IsNullOrWhiteSpace(OutputDirectoryBox.Text) ? s.EffectiveOutputDirectory : OutputDirectoryBox.Text.Trim();
+        s.AutoSaveCapturesToFolder = AutoSaveCapturesToggle.IsChecked == true;
+        s.TextModePostAction = AppSettings.NormalizeTextModePostAction(GetComboTag(TextModePostActionBox));
+        s.OptimizeForRdp = PrintSync.Services.Performance.PerformanceTuning.NormalizeRdpMode(GetComboTag(RdpModeBox));
+        s.MinimizeWorkingSetSize = MinimizeWorkingSetToggle.IsChecked == true;
+        s.PrewarmOcr = PrewarmOcrToggle.IsChecked == true;
+        s.HideTrayIcon = HideTrayIconToggle.IsChecked == true;
+        s.DisableSettings = DisableSettingsToggle.IsChecked == true;
+        s.CaptureWaitEnabled = CaptureWaitToggle.IsChecked == true;
+        s.CaptureWaitTimeoutMs = ClampIntText(CaptureWaitTimeoutBox.Text, s.CaptureWaitTimeoutMs, 100, 30000);
+        s.CaptureWaitStableMs = ClampIntText(CaptureWaitStableBox.Text, s.CaptureWaitStableMs, 50, 5000);
+        s.UiSnappingEnabled = UiSnappingToggle.IsChecked == true;
+        s.UiAutomationExcludedProcesses = AppSettings.NormalizeUiAutomationExcludedProcesses(
+            UiExcludedProcessesBox.Text.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries));
+        s.ScanQrOnCapture = ScanQrToggle.IsChecked == true;
+        s.ScanQrFormats = AppSettings.NormalizeScanQrFormats(GetComboTag(ScanQrFormatsBox));
+        s.VideoFps = ClampIntText(VideoFpsBox.Text, s.VideoFps, 5, 30);
+        s.VideoBitrateMbps = ClampIntText(VideoBitrateBox.Text, s.VideoBitrateMbps, 1, 20);
+        s.VideoIncludeCursor = VideoCursorToggle.IsChecked == true;
+        s.VideoCaptureSystemAudio = VideoSystemAudioToggle.IsChecked == true;
+        s.VideoCaptureMic = VideoMicToggle.IsChecked == true;
+
+        s.DisabledDestinationModules = AppSettings.NormalizeIdList(
+            (PluginsList.ItemsSource as IEnumerable<PluginRow>)?.Where(r => !r.Enabled).Select(r => r.PluginId));
+        s.ExcludedDestinations = AppSettings.NormalizeIdList(
+            ExcludedDestinationsBox.Text.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries));
+        s.MaxUploadHistory = ClampIntText(MaxUploadHistoryBox.Text, s.MaxUploadHistory, 10, 5000);
+        s.ImgurClientId = ImgurClientIdBox.Text.Trim();
+        s.ImgurAnonymousAccess = ImgurAnonymousToggle.IsChecked == true;
+        s.ImgurUsePageLink = ImgurPageLinkToggle.IsChecked == true;
+        s.ImgurCopyLinkToClipboard = ImgurCopyToggle.IsChecked == true;
+        s.ImgurAddTitle = ImgurTitleToggle.IsChecked == true;
+        s.ImgurAddFilename = ImgurFilenameToggle.IsChecked == true;
+        s.ImgurReduceColors = ImgurReduceColorsToggle.IsChecked == true;
+        s.ImgurUploadFormat = AppSettings.NormalizeImgurUploadFormat(GetComboTag(ImgurFormatBox));
+        s.ImgurUploadJpegQuality = ClampIntText(ImgurQualityBox.Text, s.ImgurUploadJpegQuality, 1, 100);
+        s.ImgurApiBaseUrl = ImgurApiUrlBox.Text.Trim();
+        s.OfficeTargetDocument = AppSettings.NormalizeOfficeTargetDocument(GetComboTag(OfficeTargetBox));
+        s.OfficeOutlookEmailFormat = AppSettings.NormalizeOfficeEmailFormat(GetComboTag(OfficeEmailFormatBox));
+        s.OfficePowerpointSlideLayout = GetComboTag(OfficeSlideLayoutBox) ?? "ppLayoutBlank";
+        s.OfficeEmailSubjectPattern = OfficeSubjectBox.Text.Trim();
+        s.OfficeEmailTo = OfficeToBox.Text.Trim();
+        s.OfficeEmailCc = OfficeCcBox.Text.Trim();
+        s.OfficeEmailBcc = OfficeBccBox.Text.Trim();
+        s.OfficeWordLockAspectRatio = OfficeWordAspectToggle.IsChecked == true;
+        s.OfficePowerpointLockAspectRatio = OfficePptAspectToggle.IsChecked == true;
+        s.OfficeOutlookAllowExportInMeetings = OfficeMeetingsToggle.IsChecked == true;
+        s.AutoOcrIndexing = AutoOcrIndexToggle.IsChecked == true;
+        s.ExcludeSensitiveFromOcr = ExcludeSensitiveOcrToggle.IsChecked == true;
+        s.PrivacyExcludedProcesses = AppSettings.NormalizePrivacyExcludedProcesses(
+            PrivacyExcludedBox.Text.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries), useDefaultsWhenNull: false);
+        s.McpEnabled = McpEnabledToggle.IsChecked == true;
+        s.McpAllowInteractiveRecipes = McpAllowInteractiveRecipesToggle.IsChecked == true;
+        s.NotifyOnMcpCapture = NotifyOnMcpCaptureToggle.IsChecked == true;
         s.OutputFileIfExists = AppSettings.NormalizeFilePolicy(GetComboTag(FilePolicyBox));
         s.CopyPathToClipboardOnSave = CopyPathOnSaveToggle.IsChecked == true;
+        s.PrintPromptOptions = PrintPromptOptionsToggle.IsChecked == true;
+        s.JpegQuality = ClampIntText(JpegQualityBox.Text, s.JpegQuality, 1, 100);
+        s.WebpQuality = ClampIntText(WebpQualityBox.Text, s.WebpQuality, 1, 100);
+        s.PngCompression = ClampIntText(PngCompressionBox.Text, s.PngCompression, 0, 9);
+        s.PromptQualityOnSave = PromptQualityToggle.IsChecked == true;
+        s.ReduceColorsTo256 = ReduceColorsToggle.IsChecked == true;
+        s.AutoReduceColors = AutoReduceColorsToggle.IsChecked == true;
+        s.OptimizePngCommand = OptimizePngCommandBox.Text.Trim();
+        s.OptimizePngCommandArguments = string.IsNullOrWhiteSpace(OptimizePngArgsBox.Text) ? "{0}" : OptimizePngArgsBox.Text.Trim();
 
         var formats = new List<string>();
         if (ClipFormatPng.IsChecked == true) formats.Add("PNG");
         if (ClipFormatDib.IsChecked == true) formats.Add("DIB");
         if (ClipFormatHtml.IsChecked == true) formats.Add("HTML");
+        if (ClipFormatHtmlDataUrl.IsChecked == true) formats.Add("HTMLDATAURL");
         s.ClipboardFormats = AppSettings.NormalizeClipboardFormats(formats);
 
         s.CleanWindowTitles = CleanWindowTitlesToggle.IsChecked == true;
@@ -773,7 +1020,7 @@ public partial class SettingsWindow : Window
         if (AutoPostList is null) return;
         AutoPostList.Items.Clear();
         for (int i = 0; i < _autoPostDests.Count; i++)
-            AutoPostList.Items.Add($"{i + 1}. {DestinationCatalog.LabelFor(_autoPostDests[i])} ({_autoPostDests[i]})");
+            AutoPostList.Items.Add($"{i + 1}. {LabelForAutoPostId(_autoPostDests[i])} ({_autoPostDests[i]})");
     }
 
     private void AddAutoDest_Click(object sender, RoutedEventArgs e)
@@ -953,5 +1200,12 @@ public partial class SettingsWindow : Window
         LoadM12Fields(snapshot);
         UpdateHotkeyWarning();
         Save_Click(sender, e);
+    }
+
+    private sealed class PluginRow
+    {
+        public string PluginId { get; init; } = "";
+        public string DisplayName { get; init; } = "";
+        public bool Enabled { get; set; }
     }
 }

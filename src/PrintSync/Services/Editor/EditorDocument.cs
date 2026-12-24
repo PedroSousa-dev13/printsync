@@ -37,7 +37,7 @@ public sealed class EditorDocument : IDisposable
     private static readonly Dictionary<TextMeasureKey, SizeF> TextMeasureCache = new();
     private const float MaxMeasureWidth = 10000f;
 
-    private sealed record Snapshot(Bitmap BaseBitmap, List<Annotation> Annotations);
+    private sealed record Snapshot(Bitmap BaseBitmap, List<Annotation> Annotations, string ActionLabel = "");
 
     private readonly record struct TextMeasureKey(
         string Text, string Family, float Size, bool Bold, bool Italic, float WrapWidth, string HAlign, string VAlign);
@@ -93,14 +93,14 @@ public sealed class EditorDocument : IDisposable
 
     // ----- Snapshots, transactions, Undo/Redo -----
 
-    private Snapshot CurrentSnapshot() => new(_base, _annotations.Select(CloneAnnotation).ToList());
+    private Snapshot CurrentSnapshot(string actionLabel = "") => new(_base, _annotations.Select(CloneAnnotation).ToList(), actionLabel);
 
     private static bool SnapshotEquals(Snapshot a, Snapshot b) =>
         ReferenceEquals(a.BaseBitmap, b.BaseBitmap)
         && a.Annotations.SequenceEqual(b.Annotations, AnnotationComparer.Instance);
 
     private static Snapshot CloneSnapshot(Snapshot s) =>
-        new(s.BaseBitmap, s.Annotations.Select(CloneAnnotation).ToList());
+        new(s.BaseBitmap, s.Annotations.Select(CloneAnnotation).ToList(), s.ActionLabel);
 
     private static Annotation CloneAnnotation(Annotation a) => AnnotationComparer.Clone(a);
 
@@ -118,19 +118,19 @@ public sealed class EditorDocument : IDisposable
     }
 
     /// <summary>Records Undo for a non-transactional mutation (or no-ops during an open batch).</summary>
-    private void RecordPreMutation()
+    private void RecordPreMutation([System.Runtime.CompilerServices.CallerMemberName] string label = "")
     {
         if (_inTransaction) return;
-        PushUndoSnapshot(CurrentSnapshot());
+        PushUndoSnapshot(CurrentSnapshot(label));
         _redo.Clear();
         PruneUnreferencedBaseBitmaps();
     }
 
-    public void BeginTransaction()
+    public void BeginTransaction([System.Runtime.CompilerServices.CallerMemberName] string label = "")
     {
         if (_inTransaction) return;
         _inTransaction = true;
-        _txBefore = CurrentSnapshot();
+        _txBefore = CurrentSnapshot(label);
     }
 
     public void CommitTransaction()
@@ -164,14 +164,15 @@ public sealed class EditorDocument : IDisposable
     {
         if (_inTransaction) CommitTransaction();
         if (_undo.Count == 0) return false;
-        _redo.Push(CurrentSnapshot());
+        Snapshot target = _undo.Pop();
+        _redo.Push(CurrentSnapshot(target.ActionLabel));
         while (_redo.Count > MaxUndoDepth)
         {
             var items = _redo.ToArray();
             _redo.Clear();
             foreach (var item in items.Take(MaxUndoDepth).Reverse()) _redo.Push(item);
         }
-        RestoreSnapshotValues(_undo.Pop());
+        RestoreSnapshotValues(target);
         PruneUnreferencedBaseBitmaps();
         return true;
     }
@@ -180,10 +181,31 @@ public sealed class EditorDocument : IDisposable
     {
         if (_inTransaction) CommitTransaction();
         if (_redo.Count == 0) return false;
-        PushUndoSnapshot(CurrentSnapshot());
-        RestoreSnapshotValues(_redo.Pop());
+        Snapshot target = _redo.Pop();
+        PushUndoSnapshot(CurrentSnapshot(target.ActionLabel));
+        RestoreSnapshotValues(target);
         PruneUnreferencedBaseBitmaps();
         return true;
+    }
+
+    /// <summary>Labels of undoable steps, newest first (first entry is undone by the next Undo call).</summary>
+    public IReadOnlyList<string> GetUndoHistoryLabels()
+    {
+        if (_inTransaction && _txBefore is not null && !SnapshotEquals(_txBefore, CurrentSnapshot()))
+            return [_txBefore.ActionLabel, .. _undo.Select(s => s.ActionLabel)];
+        return _undo.Select(s => s.ActionLabel).ToList();
+    }
+
+    public int UndoSteps(int count)
+    {
+        if (count <= 0) return 0;
+        int done = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (!Undo()) break;
+            done++;
+        }
+        return done;
     }
 
     private void RestoreSnapshotValues(Snapshot snapshot)
@@ -255,6 +277,68 @@ public sealed class EditorDocument : IDisposable
         }
         PruneUnreferencedBaseBitmaps();
         return newIds;
+    }
+
+    /// <summary>Inserts annotations and their embedded images as a single undoable action.</summary>
+    public List<Guid> AddAnnotationsWithImages(
+        IReadOnlyList<Annotation> annotations,
+        IReadOnlyDictionary<string, byte[]> images)
+    {
+        ArgumentNullException.ThrowIfNull(annotations);
+        ArgumentNullException.ThrowIfNull(images);
+        if (annotations.Count == 0) return [];
+        if (_inTransaction) throw new InvalidOperationException("Finish the current editor operation before inserting a template.");
+
+        var imageKeys = annotations.Where(a => a.Kind == AnnotationKind.Image)
+            .Select(a => a.ImageKey ?? throw new InvalidDataException("An image annotation has no image."))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var keyMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stagedImages = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
+        var insertedImageKeys = new List<string>();
+        bool transactionStarted = false;
+        try
+        {
+            foreach (string key in imageKeys)
+            {
+                if (!images.TryGetValue(key, out byte[]? png))
+                    throw new InvalidDataException("An image annotation refers to a missing image.");
+                AnnotationTemplateService.ValidatePngImage(png);
+                using var stream = new MemoryStream(png, writable: false);
+                using var source = new Bitmap(stream);
+                var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+                try
+                {
+                    using Graphics graphics = Graphics.FromImage(copy);
+                    graphics.DrawImage(source, new Rectangle(0, 0, copy.Width, copy.Height),
+                        new Rectangle(0, 0, source.Width, source.Height), GraphicsUnit.Pixel);
+                }
+                catch { copy.Dispose(); throw; }
+                string newKey = Guid.NewGuid().ToString("N");
+                keyMap.Add(key, newKey);
+                stagedImages.Add(newKey, copy);
+            }
+
+            List<Annotation> remapped = annotations.Select(a => a.Kind == AnnotationKind.Image
+                ? a with { ImageKey = keyMap[a.ImageKey!] }
+                : a with { ImageKey = null }).ToList();
+            BeginTransaction();
+            transactionStarted = true;
+            foreach ((string key, Bitmap bitmap) in stagedImages)
+            {
+                _images.Add(key, bitmap);
+                insertedImageKeys.Add(key);
+            }
+            List<Guid> result = AddAnnotations(remapped);
+            CommitTransaction();
+            return result;
+        }
+        catch
+        {
+            if (transactionStarted) CancelTransaction();
+            foreach (string key in insertedImageKeys) _images.Remove(key);
+            foreach (Bitmap bitmap in stagedImages.Values) bitmap.Dispose();
+            throw;
+        }
     }
 
     public bool MoveAnnotations(IReadOnlyCollection<Guid> ids, int dx, int dy)
@@ -681,6 +765,56 @@ public sealed class EditorDocument : IDisposable
         return true;
     }
 
+    public bool ApplyBaseFilter(string filter)
+    {
+        if (filter is not ("grayscale" or "invert")) return false;
+        RecordPreMutation();
+        var transformed = (Bitmap)_base.Clone();
+        Rectangle all = new(0, 0, transformed.Width, transformed.Height);
+        if (filter == "grayscale") ImageEffects.Grayscale(transformed, all);
+        else ImageEffects.Invert(transformed, all);
+        AdoptNewBase(transformed);
+        return true;
+    }
+
+    /// <summary>Applies an undoable base-image transform and shifts all live annotations with the image.</summary>
+    public bool TransformBase(Func<Bitmap, Bitmap> transform, int offsetX = 0, int offsetY = 0)
+    {
+        ArgumentNullException.ThrowIfNull(transform);
+        using var source = (Bitmap)_base.Clone();
+        Bitmap transformed = transform(source) ?? throw new InvalidOperationException("The image transform did not return a bitmap.");
+        if (ReferenceEquals(transformed, source))
+            throw new InvalidOperationException("The image transform must return a new bitmap.");
+
+        try
+        {
+            if (transformed.Width is < 1 or > 20_000 || transformed.Height is < 1 or > 20_000
+                || (long)transformed.Width * transformed.Height > 100_000_000)
+                throw new InvalidOperationException("The transformed image is too large.");
+
+            RecordPreMutation();
+            if (offsetX != 0 || offsetY != 0)
+            {
+                _annotations = _annotations.Select(annotation => Sanitize(annotation with
+                {
+                    X = annotation.X + offsetX,
+                    Y = annotation.Y + offsetY,
+                    Points = annotation.Points?.Select(point => new PointFData(point.X + offsetX, point.Y + offsetY)).ToArray(),
+                    TailPoint = annotation.TailPoint is { } tail
+                        ? new PointFData(tail.X + offsetX, tail.Y + offsetY)
+                        : null
+                })).ToList();
+            }
+            AdoptNewBase(transformed);
+            return true;
+        }
+        catch
+        {
+            transformed.Dispose();
+            throw;
+        }
+    }
+
     // ----- Embedded images (Kind == Image) -----
 
     public string AddImageBitmap(Bitmap source)
@@ -706,6 +840,53 @@ public sealed class EditorDocument : IDisposable
     public Bitmap? GetImageBitmap(string? key) =>
         key is not null && _images.TryGetValue(key, out Bitmap? bmp) ? bmp : null;
 
+    /// <summary>Returns a detached snapshot of the editable base, annotations and embedded images.</summary>
+    public EditorProjectData ExportProjectData()
+    {
+        using var baseStream = new MemoryStream();
+        _base.Save(baseStream, ImageFormat.Png);
+        var images = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var usedImageKeys = _annotations
+            .Where(annotation => annotation.Kind == AnnotationKind.Image && annotation.ImageKey is not null)
+            .Select(annotation => annotation.ImageKey!)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach ((string key, Bitmap bitmap) in _images)
+        {
+            if (!usedImageKeys.Contains(key)) continue;
+            using var imageStream = new MemoryStream();
+            bitmap.Save(imageStream, ImageFormat.Png);
+            images.Add(key, imageStream.ToArray());
+        }
+        return new EditorProjectData(baseStream.ToArray(), _annotations.Select(CloneAnnotation).ToArray(), images);
+    }
+
+    /// <summary>Creates a document from a validated project snapshot.</summary>
+    public static EditorDocument FromProject(EditorProjectData project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        using var stream = new MemoryStream(project.BasePng, writable: false);
+        using var baseBitmap = new Bitmap(stream);
+        var document = new EditorDocument(baseBitmap, initialAnnotations: project.Annotations);
+        try
+        {
+            foreach ((string key, byte[] png) in project.Images)
+            {
+                using var imageStream = new MemoryStream(png, writable: false);
+                using var image = new Bitmap(imageStream);
+                var copy = new Bitmap(Math.Max(1, image.Width), Math.Max(1, image.Height), PixelFormat.Format32bppArgb);
+                using (var graphics = Graphics.FromImage(copy))
+                    graphics.DrawImage(image, new Rectangle(0, 0, copy.Width, copy.Height), new Rectangle(0, 0, image.Width, image.Height), GraphicsUnit.Pixel);
+                document._images.Add(key, copy);
+            }
+            return document;
+        }
+        catch
+        {
+            document.Dispose();
+            throw;
+        }
+    }
+
     // ----- Rendering -----
 
     public Bitmap Render()
@@ -718,6 +899,34 @@ public sealed class EditorDocument : IDisposable
 
         foreach (Annotation annotation in _annotations)
         {
+            if (annotation.Kind == AnnotationKind.Highlight)
+            {
+                var region = ClampRectToImage(new Rectangle(annotation.X, annotation.Y, Math.Max(1, annotation.Width), Math.Max(1, annotation.Height)));
+                string mode = EditorToolStyle.NormalizeHighlightMode(annotation.HighlightMode);
+                if (mode == "Grayscale")
+                {
+                    ImageEffects.Grayscale(result, region);
+                    continue;
+                }
+                if (mode == "Spotlight")
+                {
+                    Rectangle[] preserve = _annotations
+                        .Where(a => a.Kind == AnnotationKind.Highlight && EditorToolStyle.NormalizeHighlightMode(a.HighlightMode) == "Spotlight")
+                        .Select(a => ClampRectToImage(new Rectangle(a.X, a.Y, Math.Max(1, a.Width), Math.Max(1, a.Height))))
+                        .ToArray();
+                    ImageEffects.Spotlight(result, preserve);
+                    continue;
+                }
+                if (mode == "Text")
+                {
+                    Color baseColor = ColorParser.Parse(annotation.FillColor, Color.Transparent);
+                    if (baseColor.A == 0) baseColor = ColorParser.Parse(annotation.Color);
+                    int alpha = baseColor.A < 255 ? baseColor.A : 110;
+                    ImageEffects.HighlightText(result, region, Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
+                    continue;
+                }
+            }
+
             // Pixel effects use LockBits: never run them while a Graphics on `result` is alive.
             if (annotation.Kind == AnnotationKind.Pixelate)
             {
@@ -1177,7 +1386,7 @@ public sealed class EditorDocument : IDisposable
 
     private void DrawMagnify(Graphics g, Annotation a, Color color, int stroke)
     {
-        float factor = (float)Math.Clamp(a.MagnificationFactor, 0.5, 16.0);
+        float factor = (float)Math.Clamp(a.MagnificationFactor, 1.25, 5.0);
         int w = Math.Max(2, a.Width), h = Math.Max(2, a.Height);
         float srcW = Math.Max(2f, w / factor), srcH = Math.Max(2f, h / factor);
         // Source region sampled around the visual center of the lens target.
@@ -1291,8 +1500,8 @@ public sealed class EditorDocument : IDisposable
             ArrowHeadStyle = arrowStyle,
             RotationAngle = NormalizeAngle(a.RotationAngle),
             TextBackgroundColor = string.IsNullOrWhiteSpace(a.TextBackgroundColor) ? "#96000000" : a.TextBackgroundColor,
-            HighlightMode = string.IsNullOrWhiteSpace(a.HighlightMode) ? "Area" : a.HighlightMode,
-            MagnificationFactor = double.IsFinite(a.MagnificationFactor) ? Math.Clamp(a.MagnificationFactor, 0.5, 16.0) : 2.0,
+            HighlightMode = EditorToolStyle.NormalizeHighlightMode(a.HighlightMode),
+            MagnificationFactor = double.IsFinite(a.MagnificationFactor) ? Math.Clamp(a.MagnificationFactor, 1.25, 5.0) : 2.0,
             WrapWidth = float.IsFinite(a.WrapWidth) && a.WrapWidth > 0 ? a.WrapWidth : 0,
             Points = a.Points?.ToArray()
         };

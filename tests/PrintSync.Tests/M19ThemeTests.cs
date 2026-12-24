@@ -1,0 +1,107 @@
+using System.IO;
+using System.Text.Json;
+using PrintSync.Services;
+using PrintSync.Services.Theme;
+
+namespace PrintSync.Tests;
+
+public sealed class M19ThemeTests
+{
+    [Theory]
+    [InlineData("system", ThemeService.System)]
+    [InlineData(" SYSTEM ", ThemeService.System)]
+    [InlineData("dark", ThemeService.Dark)]
+    [InlineData("light", ThemeService.Light)]
+    [InlineData("LIGHT", ThemeService.Light)]
+    [InlineData("", ThemeService.Dark)]
+    [InlineData("bogus", ThemeService.Dark)]
+    [InlineData(null, ThemeService.Dark)]
+    public void NormalizeTheme_FallsBackToDark(string? input, string expected) =>
+        Assert.Equal(expected, ThemeService.NormalizeTheme(input));
+
+    [Theory]
+    [InlineData("system", 1, false, ThemeService.Light)]
+    [InlineData("system", 0, false, ThemeService.Dark)]
+    [InlineData("system", null, false, ThemeService.Dark)]
+    [InlineData("system", 1, true, ThemeService.Dark)]
+    [InlineData("dark", 1, false, ThemeService.Dark)]
+    [InlineData("light", 0, false, ThemeService.Light)]
+    [InlineData("light", 0, true, ThemeService.Dark)]
+    public void ResolveEffectiveTheme_RespectsSystemRegistryAndHighContrast(
+        string uiTheme, int? appsUseLightTheme, bool highContrast, string expected) =>
+        Assert.Equal(expected, ThemeService.ResolveEffectiveTheme(uiTheme, appsUseLightTheme, highContrast));
+
+    [Fact]
+    public void Palettes_ShareAllKeysAndPreserveDarkOriginals()
+    {
+        Assert.Equal(ThemeService.DarkPalette.Colors.Keys.OrderBy(k => k),
+            ThemeService.LightPalette.Colors.Keys.OrderBy(k => k));
+
+        Assert.Equal("#FF0B0D12", ThemeService.DarkPalette.GetHex("Bg"));
+        Assert.Equal("#FFE8D8A6", ThemeService.DarkPalette.GetHex("Accent"));
+        Assert.Equal("#FF15130C", ThemeService.DarkPalette.GetHex("AccentForeground"));
+
+        // Light theme must be readable on light surfaces.
+        Assert.Equal("#FFF5F6F8", ThemeService.LightPalette.GetHex("Bg"));
+        Assert.Equal("#FF181B20", ThemeService.LightPalette.GetHex("Text"));
+        Assert.Equal("#FFFFFFFF", ThemeService.LightPalette.GetHex("AccentForeground"));
+
+        // Every palette value is a valid #AARRGGBB ARGB hex; overlay/selection/scrim
+        // keys intentionally carry semi-transparent alphas, so only core UI keys are opaque.
+        foreach (string hex in ThemeService.LightPalette.Colors.Values)
+        {
+            Assert.StartsWith("#", hex);
+            Assert.Equal(9, hex.Length);
+            Assert.All(hex[1..], c => Assert.Contains(c, "0123456789ABCDEFabcdef"));
+        }
+
+        foreach (string opaqueKey in new[] { "Bg", "Sidebar", "Surface", "Text", "Muted", "Accent", "AccentForeground", "InputBackground" })
+        {
+            Assert.StartsWith("#FF", ThemeService.LightPalette.GetHex(opaqueKey));
+        }
+    }
+
+    [Fact]
+    public void ParseColor_HandlesAlphaAndOpaqueHex()
+    {
+        var accent = ThemeService.ParseColor("#FFE8D8A6");
+        Assert.Equal((byte)255, accent.A);
+        Assert.Equal((byte)0xE8, accent.R);
+        Assert.Equal((byte)0xD8, accent.G);
+        Assert.Equal((byte)0xA6, accent.B);
+
+        var tint = ThemeService.ParseColor("#33E8D8A6");
+        Assert.Equal((byte)0x33, tint.A);
+
+        var opaqueSixDigit = ThemeService.ParseColor("#E8D8A6");
+        Assert.Equal((byte)255, opaqueSixDigit.A);
+        Assert.Equal((byte)0xE8, opaqueSixDigit.R);
+
+        // Invalid input falls back to opaque black so a malformed key never paints an invisible element.
+        Assert.Equal(System.Windows.Media.Colors.Black, ThemeService.ParseColor("not-a-color"));
+    }
+
+    [Fact]
+    public void AppSettings_UiThemeAndHotkeysEnabled_RoundTripAndNormalize()
+    {
+        var settings = new AppSettings { UiTheme = ThemeService.Light, HotkeysEnabled = false };
+        string json = JsonSerializer.Serialize(settings);
+        Assert.Contains("\"UiTheme\":\"light\"", json);
+        Assert.Contains("\"HotkeysEnabled\":false", json);
+
+        string dir = Path.Combine(Path.GetTempPath(), "PrintSync-Theme-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path = Path.Combine(dir, "settings.json");
+            File.WriteAllText(path, json.Replace("\"light\"", "\"weird\""));
+            AppSettings loaded = AppSettings.Load(path);
+            Assert.Equal(ThemeService.Dark, loaded.UiTheme);
+            Assert.False(loaded.HotkeysEnabled);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+}

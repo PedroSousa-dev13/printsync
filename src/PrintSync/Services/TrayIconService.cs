@@ -20,6 +20,7 @@ public sealed record TrayActions
     public Func<Task> Scrolling { get; init; } = static () => Task.CompletedTask;
     public Func<Task> RecordGif { get; init; } = static () => Task.CompletedTask;
     public Func<Task> ClipboardImage { get; init; } = static () => Task.CompletedTask;
+    public Func<Task> TextMode { get; init; } = static () => Task.CompletedTask;
     public Action OpenImageFile { get; init; } = static () => { };
     public Action<CaptureRecipe> RunRecipe { get; init; } = static _ => { };
     public Action ManageRecipes { get; init; } = static () => { };
@@ -81,6 +82,15 @@ public sealed class TrayIconService : IDisposable
         };
         _notifyIcon.MouseClick += OnNotifyMouseClick;
         _notifyIcon.MouseDoubleClick += OnNotifyMouseDoubleClick;
+        RefreshHideTrayIcon();
+    }
+
+    /// <summary>M19.5 HideTrayIcon: hides the tray icon while keeping the app reachable via hotkeys and IPC.</summary>
+    public void RefreshHideTrayIcon()
+    {
+        if (_disposed) return;
+        try { _notifyIcon.Visible = !_getSettings().HideTrayIcon; }
+        catch { }
     }
 
     public void ShowHideHintOnce()
@@ -143,6 +153,7 @@ public sealed class TrayIconService : IDisposable
             case "capture_window_pick": _ = _actions.PickWindow(); break;
             case "capture_fullscreen": _ = _actions.Fullscreen(); break;
             case "capture_clipboard": _ = _actions.ClipboardImage(); break;
+            case "capture_text_mode": _ = _actions.TextMode(); break;
             case "open_last_in_explorer": _actions.OpenLastInExplorer(); break;
             case "open_last_in_editor": _actions.OpenLastInEditor(); break;
             case "open_settings": _actions.OpenSettings(); break;
@@ -152,11 +163,18 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public void RefreshTheme()
+    {
+        DarkMenuRenderer.Apply(_menu);
+        RefreshHideTrayIcon();
+    }
+
     private void BuildMenu()
     {
         CancelWindowThumbnails();
         foreach (Forms.ToolStripItem old in _menu.Items) old.Dispose();
         _menu.Items.Clear();
+        DarkMenuRenderer.Apply(_menu);
 
         var loc = Localizer.Instance;
         AppSettings s = _getSettings();
@@ -268,18 +286,23 @@ public sealed class TrayIconService : IDisposable
         clipboard.Click += (_, _) => _ = _actions.ClipboardImage();
         _menu.Items.Add(clipboard);
 
+        var textMode = new Forms.ToolStripMenuItem(loc.Get("Tray_TextMode"));
+        textMode.Click += (_, _) => _ = _actions.TextMode();
+        _menu.Items.Add(textMode);
+
         var openFile = new Forms.ToolStripMenuItem(loc.Get("Tray_OpenImageFile"));
         openFile.Click += (_, _) => _actions.OpenImageFile();
         _menu.Items.Add(openFile);
 
         var recipesMenu = new Forms.ToolStripMenuItem(loc.Get("Action_Recipes"));
-        if (s.Recipes.Count == 0)
+        List<CaptureRecipe> trayRecipes = s.Recipes.Where(r => r.ShowInTrayMenu).ToList();
+        if (trayRecipes.Count == 0)
         {
             recipesMenu.DropDownItems.Add(new Forms.ToolStripMenuItem(loc.Get("Menu_NoRecipes")) { Enabled = false });
         }
         else
         {
-            foreach (CaptureRecipe recipe in s.Recipes)
+            foreach (CaptureRecipe recipe in trayRecipes)
             {
                 CaptureRecipe captured = recipe;
                 var rItem = new Forms.ToolStripMenuItem(captured.Name);

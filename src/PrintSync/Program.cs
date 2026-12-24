@@ -1,16 +1,22 @@
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Interop;
 using PrintSync.Services;
+using PrintSync.Services.Capture;
 using PrintSync.Services.Cli;
+using PrintSync.Services.Destinations;
 using PrintSync.Services.Export;
 using PrintSync.Services.Ipc;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Mcp;
 using PrintSync.Services.Ocr;
+using PrintSync.Services.Theme;
 
 namespace PrintSync;
 
@@ -21,9 +27,15 @@ namespace PrintSync;
 public static class Program
 {
     private const int AttachParentProcess = -1;
+    private static readonly JsonSerializerOptions JsonOut = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     [DllImport("kernel32.dll")]
     private static extern bool AttachConsole(int dwProcessId);
+
+    private sealed class CliExitException(int exitCode, string error) : Exception(error)
+    {
+        public int ExitCode { get; } = exitCode;
+    }
 
     [STAThread]
     public static int Main(string[] args)
@@ -32,36 +44,52 @@ public static class Program
         if (!string.IsNullOrWhiteSpace(options.DataDirectoryOverride))
             AppSettings.DataDirectoryOverride = options.DataDirectoryOverride;
 
-        if (options.Mode == CliMode.RunApp)
+        if (options.Mode == CliMode.RunApp && options.Error is null)
             return RunDesktopApp(options);
 
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        Console.OutputEncoding = Encoding.UTF8;
         AttachConsole(AttachParentProcess); // Best-effort console attach for WinExe from cmd/PowerShell.
 
+        int code;
         try
         {
-            int code = options.Mode switch
+            if (options.Error is not null)
             {
-                CliMode.Capture => RunCaptureAsync(options).GetAwaiter().GetResult(),
-                CliMode.Ocr => RunOcrAsync(options).GetAwaiter().GetResult(),
-                CliMode.ExitApp => RunIpcControlAsync("exit"),
-                CliMode.ReloadConfig => RunIpcControlAsync("reload_settings"),
-                CliMode.Mcp => RunMcp(),
-                _ => 2
-            };
-            Console.Out.Flush();
-            Console.Error.Flush();
-            return code;
+                WriteJson(new { ok = false, error = options.Error, code = "invalid_arguments" });
+                code = CliHelp.ExitInvalidArgs;
+            }
+            else
+            {
+                code = options.Mode switch
+                {
+                    CliMode.Help => RunHelp(),
+                    CliMode.ListWindows => RunListWindows(),
+                    CliMode.ListRecipes => RunListRecipes(),
+                    CliMode.Recipe => RunRecipeAsync(options).GetAwaiter().GetResult(),
+                    CliMode.Capture => RunCaptureAsync(options).GetAwaiter().GetResult(),
+                    CliMode.Ocr => RunOcrAsync(options).GetAwaiter().GetResult(),
+                    CliMode.ExitApp => RunIpcControlAsync("exit"),
+                    CliMode.ReloadConfig => RunIpcControlAsync("reload_settings"),
+                    CliMode.Mcp => RunMcp(),
+                    _ => CliHelp.ExitInvalidArgs
+                };
+            }
         }
         catch (Exception ex)
         {
             AppLog.Error("Headless CLI error", ex);
-            Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, error = ex.Message }));
-            Console.Out.Flush();
-            Console.Error.Flush();
-            return 1;
+            Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, error = ex.Message }, JsonOut));
+            code = CliHelp.ExitError;
         }
+
+        Console.Out.Flush();
+        Console.Error.Flush();
+        // Exit immediately after flushing: ONNX/WinForms background threads must never keep a CLI script waiting.
+        Environment.Exit(code);
+        return code;
     }
+
+    private static void WriteJson(object payload) => Console.WriteLine(JsonSerializer.Serialize(payload, JsonOut));
 
     private static int RunDesktopApp(CliOptions options)
     {
@@ -115,6 +143,7 @@ public static class Program
             App.OpenFilePath = options.OpenFile;
             var app = new App();
             app.InitializeComponent();
+            ThemeService.Apply(AppSettings.Load().UiTheme);
             var main = new MainWindow();
             app.MainWindow = main;
 
@@ -154,98 +183,428 @@ public static class Program
         {
             IpcResponse response = IpcClient.SendAsync(InstanceIdentity.PipeName, command, null, timeoutMs: 3000)
                 .GetAwaiter().GetResult();
-            Console.WriteLine(JsonSerializer.Serialize(new { ok = response.Ok, running = true, error = response.Error }));
+            WriteJson(new { ok = response.Ok, running = true, error = response.Error });
             return response.Ok ? 0 : 1;
         }
         catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException)
         {
             // Idempotent control: asking to exit an app that is not running is already satisfied.
-            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, running = false }));
+            WriteJson(new { ok = true, running = false });
             return 0;
         }
     }
 
     private static int RunMcp()
     {
-        using var tools = new PrintSyncTools();
-        var protocol = new McpProtocol((name, argsJson) => tools.CallAsync(name, argsJson), PrintSyncTools.ToolsJson);
-        protocol.Run(Console.In, Console.Out);
-        return 0;
+        PrintSyncTools? localTools = null;
+        try
+        {
+            McpProtocol? protocol = null;
+            protocol = new McpProtocol(
+                (name, args) => McpBridge.CallWithFallbackAsync(
+                    InstanceIdentity.PipeName,
+                    name,
+                    args,
+                    protocol?.ClientName,
+                    (tool, toolArgs, clientName) =>
+                    {
+                        // Only created when no live desktop instance answers the handshake.
+                        localTools ??= new PrintSyncTools(null, new McpToolHost
+                        {
+                            RecipeRunner = RunStandaloneMcpRecipeAsync
+                        });
+                        return localTools.CallAsync(tool, toolArgs, clientName);
+                    }),
+                PrintSyncTools.ToolsJson);
+            protocol.Run(Console.In, Console.Out);
+            return 0;
+        }
+        finally
+        {
+            localTools?.Dispose();
+        }
+    }
+
+    private static async Task<RecipeRunResult> RunStandaloneMcpRecipeAsync(CaptureRecipe recipe)
+    {
+        AppSettings settings = AppSettings.Load();
+        using var ocr = OcrService.CreateDefault();
+        using var upload = new UploadService();
+        var history = new HistoryStore(settings.MaxHistory);
+        var destDeps = new DestinationDependencies
+        {
+            SettingsProvider = () => settings,
+            History = history,
+            Ocr = ocr,
+            Upload = upload
+        };
+        var deps = new RecipePipelineDependencies
+        {
+            Ocr = ocr,
+            Headless = true,
+            SettingsProvider = () => settings,
+            DestinationDeps = destDeps,
+            CaptureAsync = (step, ct) => CaptureStandaloneMcpRecipeStepAsync(step, settings, ct),
+            EmergencySave = (png, title) =>
+            {
+                using var bmp = new Bitmap(new MemoryStream(png, writable: false));
+                history.Add(png, bmp.Width, bmp.Height, "Recipe", title ?? "", "");
+            }
+        };
+        return await RecipePipelineRunner.RunAsync(recipe.Clone(), deps).ConfigureAwait(false);
+    }
+
+    private static async Task<Bitmap?> CaptureStandaloneMcpRecipeStepAsync(RecipeStep step, AppSettings settings, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        switch (step.Mode)
+        {
+            case "clipboard":
+            {
+                byte[]? png = await ClipboardHelper.TryGetImageAsync().ConfigureAwait(false);
+                if (png is null || png.Length == 0) throw new InvalidOperationException("The clipboard does not contain an image.");
+                return new Bitmap(new MemoryStream(png, writable: false));
+            }
+            case "last_region":
+                return CaptureLastRegion(settings, settings.CaptureMousepointer, out _);
+            case "fullscreen":
+                return ScreenCapture.CaptureVirtualScreen();
+            default:
+                throw new InvalidOperationException("Interactive capture requires the PrintSync desktop app to be running.");
+        }
+    }
+
+    private static int RunHelp()
+    {
+        Console.WriteLine(CliHelp.Build());
+        return CliHelp.ExitOk;
+    }
+
+    private static int RunListWindows()
+    {
+        List<WindowInfo> windows = WindowCapture.GetWindows();
+        WindowInfo? active = WindowCapture.GetActiveWindowInfo();
+        var monitors = Monitors.GetMonitors();
+        WriteJson(new
+        {
+            ok = true,
+            windows = windows.Select((w, i) => new
+            {
+                id = "w" + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                title = w.Title,
+                processName = w.ProcessName,
+                bounds = new { x = w.Rect.X, y = w.Rect.Y, width = w.Rect.Width, height = w.Rect.Height },
+                minimized = WindowCapture.IsWindowMinimized(w.Handle),
+                active = active is not null && active.Handle == w.Handle
+            }),
+            monitors = monitors.Select(m => new
+            {
+                index = m.Index,
+                x = m.Bounds.X,
+                y = m.Bounds.Y,
+                width = m.Bounds.Width,
+                height = m.Bounds.Height,
+                primary = m.IsPrimary,
+                dpi = m.DpiScale
+            })
+        });
+        return CliHelp.ExitOk;
+    }
+
+    private static int RunListRecipes()
+    {
+        AppSettings settings = AppSettings.Load();
+        WriteJson(new
+        {
+            ok = true,
+            recipes = settings.Recipes.Select(r => new
+            {
+                id = r.Id,
+                name = r.Name,
+                hotkey = r.Hotkey,
+                mcpEnabled = r.McpEnabled,
+                showInTrayMenu = r.ShowInTrayMenu,
+                steps = RecipeMigrator.ToSteps(r).Select(s => s.Describe()).ToList()
+            })
+        });
+        return CliHelp.ExitOk;
+    }
+
+    private static async Task<int> RunRecipeAsync(CliOptions options)
+    {
+        AppSettings settings = AppSettings.Load();
+        CaptureRecipe? recipe = settings.Recipes.FirstOrDefault(r =>
+            r.Name.Equals(options.RecipeName, StringComparison.OrdinalIgnoreCase) ||
+            r.Id.Equals(options.RecipeName, StringComparison.OrdinalIgnoreCase));
+        if (recipe is null)
+        {
+            WriteJson(new { ok = false, error = "recipe_not_found", recipe = options.RecipeName });
+            return CliHelp.ExitTargetNotFound;
+        }
+
+        using var ocr = OcrService.CreateDefault();
+        using var upload = new UploadService();
+        var history = new HistoryStore(settings.MaxHistory);
+        var destDeps = new DestinationDependencies
+        {
+            SettingsProvider = () => settings,
+            History = history,
+            Ocr = ocr,
+            Upload = upload
+        };
+        var deps = new RecipePipelineDependencies
+        {
+            Ocr = ocr,
+            Headless = true,
+            SettingsProvider = () => settings,
+            DestinationDeps = destDeps,
+            CaptureAsync = (step, ct) => CaptureForRecipeStepAsync(step, options, settings, ct),
+            EmergencySave = options.NoLibrary ? null : (png, title) =>
+            {
+                using var bmp = new Bitmap(new MemoryStream(png, writable: false));
+                history.Add(png, bmp.Width, bmp.Height, "Recipe", title, "");
+            }
+        };
+
+        RecipeRunResult result = await RecipePipelineRunner.RunAsync(recipe.Clone(), deps).ConfigureAwait(false);
+        if (options.CopyText && !string.IsNullOrWhiteSpace(result.TextResult))
+            await ClipboardHelper.CopyTextAsync(result.TextResult).ConfigureAwait(false);
+
+        WriteJson(new
+        {
+            ok = result.Success,
+            cancelled = result.Cancelled,
+            error = result.Error,
+            path = result.SavedPath,
+            url = result.Url,
+            text = result.TextResult,
+            emergencySaved = result.EmergencySaved,
+            steps = result.StepsLog.Select(l => new
+            {
+                index = l.Index,
+                type = l.Type,
+                status = l.Status,
+                message = l.Message,
+                elapsedMs = l.ElapsedMs
+            })
+        });
+        return result.Success ? CliHelp.ExitOk : CliHelp.ExitError;
+    }
+
+    private static async Task<Bitmap?> CaptureForRecipeStepAsync(RecipeStep step, CliOptions options, AppSettings settings, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        switch (step.Mode)
+        {
+            case "clipboard":
+            {
+                byte[]? png = await ClipboardHelper.TryGetImageAsync().ConfigureAwait(false);
+                if (png is null || png.Length == 0) throw new CliExitException(CliHelp.ExitTargetNotFound, "clipboard_no_image");
+                return new Bitmap(new MemoryStream(png, writable: false));
+            }
+            case "last_region":
+                return CaptureLastRegion(settings, options.IncludeCursor, out _);
+            case "window":
+                return CaptureWindowTarget(options, settings);
+            case "fullscreen":
+                return CaptureScreenTarget(options, settings);
+            default:
+                if (!CliOptions.TryParseRegion(options.RegionSpec, out int rx, out int ry, out int rw, out int rh))
+                    throw new CliExitException(CliHelp.ExitInvalidArgs, "interactive_region_requires_desktop_app_or_region_flag");
+                return ScreenCapture.CaptureRegion(rx, ry, rw, rh, options.IncludeCursor);
+        }
     }
 
     private static async Task<int> RunCaptureAsync(CliOptions options)
     {
         if (options.DelaySeconds > 0) await Task.Delay(TimeSpan.FromSeconds(options.DelaySeconds)).ConfigureAwait(false);
-
         AppSettings settings = AppSettings.Load();
-        using Bitmap bmp = CaptureTargetBitmap(options.CaptureTarget);
-        CliCaptureWriteResult result = CliCaptureWriter.Write(bmp, options, settings);
-        if (!result.Written)
+
+        try
         {
-            Console.WriteLine(JsonSerializer.Serialize(new
+            using Bitmap bmp = await CaptureCliBitmapAsync(options, settings).ConfigureAwait(false);
+            CliCaptureWriteResult result = CliCaptureWriter.Write(bmp, options, settings);
+            if (!result.Written)
             {
-                ok = false,
-                error = result.Error,
-                path = result.FullPath
-            }));
-            Console.Out.Flush();
-            Console.Error.Flush();
-            return result.ExitCode;
+                WriteJson(new { ok = false, error = result.Error, path = result.FullPath });
+                return result.ExitCode;
+            }
+
+            byte[] png = ScreenCapture.ToPng(bmp);
+            if (options.CopyToClipboard)
+                await ClipboardHelper.CopyImageAsync(png, settings.ClipboardFormats).ConfigureAwait(false);
+
+            if (options.OutputPath is null && settings.TemplateUsesCounter)
+            {
+                try { settings.Save(); } catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+            }
+
+            var payload = new Dictionary<string, object?>
+            {
+                ["ok"] = true,
+                ["path"] = result.FullPath,
+                ["width"] = bmp.Width,
+                ["height"] = bmp.Height,
+                ["format"] = ImageEncoder.Extension(result.Format)
+            };
+
+            if (options.WithOcr)
+            {
+                using var ocr = OcrService.CreateDefault();
+                OcrResult ocrResult = await ocr.RecognizeAsync(png).ConfigureAwait(false);
+                string text = ocrResult.Text.Trim();
+                payload["text"] = text;
+                if (options.JsonBlocks) payload["blocks"] = ProjectBlocks(ocrResult);
+                if (options.CopyText && text.Length > 0)
+                    await ClipboardHelper.CopyTextAsync(text).ConfigureAwait(false);
+            }
+
+            WriteJson(payload);
+            return CliHelp.ExitOk;
+        }
+        catch (CliExitException ex)
+        {
+            WriteJson(new { ok = false, error = ex.Message });
+            return ex.ExitCode;
+        }
+    }
+
+    private static async Task<Bitmap> CaptureCliBitmapAsync(CliOptions options, AppSettings settings)
+    {
+        // An explicit --region always selects a region capture, even if --capture screen was left as default.
+        if (options.CaptureTarget == "region" || options.RegionSpec is not null)
+        {
+            if (!CliOptions.TryParseRegion(options.RegionSpec, out int x, out int y, out int w, out int h))
+                throw new CliExitException(CliHelp.ExitInvalidArgs, "region_requires_coordinates");
+            return ScreenCapture.CaptureRegion(x, y, w, h, options.IncludeCursor);
         }
 
-        if (options.CopyToClipboard) Clipboard.SetImage(ScreenCapture.FromPng(ScreenCapture.ToPng(bmp)));
-
-        if (options.OutputPath is null && settings.TemplateUsesCounter)
+        switch (options.CaptureTarget)
         {
-            try { settings.Save(); } catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+            case "last_region":
+                return CaptureLastRegion(settings, options.IncludeCursor, out _);
+            case "clipboard":
+            {
+                byte[]? png = await ClipboardHelper.TryGetImageAsync().ConfigureAwait(false);
+                if (png is null || png.Length == 0) throw new CliExitException(CliHelp.ExitTargetNotFound, "clipboard_no_image");
+                return new Bitmap(new MemoryStream(png, writable: false));
+            }
+            case "window":
+                return CaptureWindowTarget(options, settings);
+            default:
+                return CaptureScreenTarget(options, settings);
         }
+    }
 
-        Console.WriteLine(JsonSerializer.Serialize(new
+    private static Bitmap CaptureScreenTarget(CliOptions options, AppSettings settings)
+    {
+        _ = settings;
+        if (options.MonitorIndex is int monitorIndex)
         {
-            ok = true,
-            path = result.FullPath,
-            width = bmp.Width,
-            height = bmp.Height,
-            format = ImageEncoder.Extension(result.Format)
-        }));
-        Console.Out.Flush();
-        Console.Error.Flush();
-        return 0;
+            MonitorInfo? monitor = Monitors.GetMonitors().FirstOrDefault(m => m.Index == monitorIndex);
+            if (monitor is null) throw new CliExitException(CliHelp.ExitTargetNotFound, "monitor_not_found");
+            return ScreenCapture.CaptureRegion(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.Width, monitor.Bounds.Height, options.IncludeCursor);
+        }
+        return options.IncludeCursor
+            ? ScreenCapture.CaptureRegion(WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY, WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight, true)
+            : ScreenCapture.CaptureVirtualScreen();
+    }
+
+    private static Bitmap CaptureLastRegion(AppSettings settings, bool includeCursor, out Rectangle clipped)
+    {
+        var virtualBounds = new Rectangle(WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY, WindowCapture.VirtualScreenWidth, WindowCapture.VirtualScreenHeight);
+        if (!PixelRegionHelper.TryParse(settings.LastCapturedRegion, out Rectangle region) ||
+            PixelRegionHelper.Intersect(region, virtualBounds) is not Rectangle result)
+            throw new CliExitException(CliHelp.ExitTargetNotFound, "no_last_region");
+        clipped = result;
+        return ScreenCapture.CaptureRegion(result.X, result.Y, result.Width, result.Height, includeCursor);
+    }
+
+    private static Bitmap CaptureWindowTarget(CliOptions options, AppSettings settings)
+    {
+        WindowInfo? target = FindWindowForCli(options);
+        if (target is null) throw new CliExitException(CliHelp.ExitTargetNotFound, "window_not_found");
+        return WindowCapture.Capture(target, settings);
+    }
+
+    private static WindowInfo? FindWindowForCli(CliOptions options)
+    {
+        bool hasFilter = !string.IsNullOrWhiteSpace(options.WindowTitleRegex) || !string.IsNullOrWhiteSpace(options.WindowProcess);
+        if (!hasFilter) return WindowCapture.GetActiveWindowInfo();
+
+        Regex? titleRegex = null;
+        if (!string.IsNullOrWhiteSpace(options.WindowTitleRegex))
+            titleRegex = new Regex(options.WindowTitleRegex, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+        string process = (options.WindowProcess ?? "").Trim();
+        if (process.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) process = process[..^4];
+
+        foreach (WindowInfo window in WindowCapture.GetWindows())
+        {
+            if (titleRegex is not null)
+            {
+                bool matched;
+                try { matched = titleRegex.IsMatch(window.Title ?? ""); }
+                catch (RegexMatchTimeoutException) { matched = false; }
+                if (!matched) continue;
+            }
+            if (process.Length > 0 && !string.Equals(window.ProcessName, process, StringComparison.OrdinalIgnoreCase)) continue;
+            return window;
+        }
+        return null;
     }
 
     private static async Task<int> RunOcrAsync(CliOptions options)
     {
         if (string.IsNullOrWhiteSpace(options.InputImage) || !File.Exists(options.InputImage))
         {
-            Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, error = $"Image not found: {options.InputImage}" }));
-            Console.Out.Flush();
-            Console.Error.Flush();
-            return 2;
+            Console.Error.WriteLine(JsonSerializer.Serialize(new { ok = false, error = $"Image not found: {options.InputImage}" }, JsonOut));
+            return CliHelp.ExitInvalidArgs;
+        }
+
+        string? textPath = null;
+        if (!string.IsNullOrWhiteSpace(options.OutputPath))
+        {
+            textPath = Path.GetFullPath(options.OutputPath);
+            if (!options.Force && File.Exists(textPath))
+            {
+                WriteJson(new { ok = false, error = "file_exists", path = textPath });
+                return CliHelp.ExitFileExists;
+            }
         }
 
         byte[] png = await File.ReadAllBytesAsync(options.InputImage).ConfigureAwait(false);
         using var ocr = OcrService.CreateDefault();
         OcrResult result = await ocr.RecognizeAsync(png).ConfigureAwait(false);
         string text = result.Text.Trim();
-        if (options.CopyToClipboard && text.Length > 0) Clipboard.SetText(text);
+        if ((options.CopyToClipboard || options.CopyText) && text.Length > 0)
+            await ClipboardHelper.CopyTextAsync(text).ConfigureAwait(false);
 
-        Console.WriteLine(JsonSerializer.Serialize(new { ok = true, text, provider = result.ProviderName }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-        Console.Out.Flush();
-        Console.Error.Flush();
-        return 0;
-    }
-
-    private static Bitmap CaptureTargetBitmap(string target)
-    {
-        if (target == "window")
+        if (textPath is not null)
         {
-            IntPtr hwnd = GetForegroundWindow();
-            var info = WindowCapture.GetWindows().FirstOrDefault(w => w.Handle == hwnd);
-            if (info is not null) return WindowCapture.Capture(info);
+            string? dir = Path.GetDirectoryName(textPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(textPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)).ConfigureAwait(false);
         }
-        return ScreenCapture.CaptureVirtualScreen();
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["text"] = text,
+            ["provider"] = result.ProviderName
+        };
+        if (textPath is not null) payload["textPath"] = textPath;
+        if (options.JsonBlocks) payload["blocks"] = ProjectBlocks(result);
+        WriteJson(payload);
+        return CliHelp.ExitOk;
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    private static object ProjectBlocks(OcrResult result) => result.Blocks.Select(b => new
+    {
+        text = b.Text,
+        x = Math.Round(b.X, 2),
+        y = Math.Round(b.Y, 2),
+        width = Math.Round(b.Width, 2),
+        height = Math.Round(b.Height, 2),
+        confidence = b.Confidence
+    }).ToList();
 }

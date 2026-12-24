@@ -81,7 +81,7 @@ public partial class DestinationPickerWindow : Window
             Grid.SetColumn(textStack, 1);
             textStack.Children.Add(new TextBlock
             {
-                Text = DestinationCatalog.LabelFor(id),
+                Text = DestinationCatalog.LabelFor(id, ctx.Settings),
                 FontSize = 12.5,
                 FontFamily = new FontFamily("Segoe UI Semibold"),
                 Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF1, 0xEC))
