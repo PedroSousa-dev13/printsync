@@ -6,7 +6,7 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Status
 
-All planned milestones are implemented in code — **current release: `v1.13.0`** (M1–M20, M16 and v2.x, now including M15.2 Windows Share and M15.3 Email). M20.3 advanced custom HTTP uploader was removed from scope. See the [Roadmap](#roadmap) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for details. Current features:
+All planned milestones are implemented in code — **current release: `v1.13.1`** (M1–M20, M16 and v2.x, now including M15.2 Windows Share and M15.3 Email). M20.3 advanced custom HTTP uploader was removed from scope. See the [Roadmap](#roadmap) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for details. Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture

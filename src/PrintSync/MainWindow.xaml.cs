@@ -1213,11 +1213,10 @@ public partial class MainWindow : Window
         {
             try { thumbCts.Cancel(); } catch { }
             WindowThumbnailProvider.DisposeItemImages(itemList);
-            foreach (Forms.ToolStripItem it in menu.Items)
+            foreach (Forms.ToolStripItem it in menu.Items.Cast<Forms.ToolStripItem>().ToList())
             {
                 try { it.Dispose(); } catch { }
             }
-            try { menu.Dispose(); } catch { }
             try { thumbCts.Dispose(); } catch { }
         };
 
@@ -2491,8 +2490,7 @@ public partial class MainWindow : Window
 
         menu.Closed += (_, _) =>
         {
-            foreach (Forms.ToolStripItem it in menu.Items) { try { it.Dispose(); } catch { } }
-            try { menu.Dispose(); } catch { }
+            foreach (Forms.ToolStripItem it in menu.Items.Cast<Forms.ToolStripItem>().ToList()) { try { it.Dispose(); } catch { } }
         };
 
         var p = UploadsButton.PointToScreen(new Point(0, UploadsButton.ActualHeight));

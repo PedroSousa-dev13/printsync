@@ -104,4 +104,31 @@ public sealed class M19ThemeTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void ApplyToResources_ReplacesFrozenBrushAndMutatesUnfrozenBrushInPlace()
+    {
+        var resources = new System.Windows.ResourceDictionary();
+        // Mimic App.xaml where the BAML loader freezes declared SolidColorBrush resources.
+        var frozen = new System.Windows.Media.SolidColorBrush(
+            ThemeService.ParseColor(ThemeService.DarkPalette.GetHex("Bg")!));
+        frozen.Freeze();
+        resources["Bg"] = frozen;
+        var unfrozen = new System.Windows.Media.SolidColorBrush(
+            ThemeService.ParseColor(ThemeService.DarkPalette.GetHex("Sidebar")!));
+        resources["Sidebar"] = unfrozen;
+
+        ThemeService.ApplyToResources(resources, ThemeService.LightPalette);
+
+        var bg = Assert.IsType<System.Windows.Media.SolidColorBrush>(resources["Bg"]);
+        Assert.False(bg.IsFrozen);
+        Assert.Equal(ThemeService.ParseColor(ThemeService.LightPalette.GetHex("Bg")!), bg.Color);
+        Assert.Same(unfrozen, resources["Sidebar"]);
+        Assert.Equal(ThemeService.ParseColor(ThemeService.LightPalette.GetHex("Sidebar")!), unfrozen.Color);
+
+        // A second switch mutates the same unfrozen instances in place.
+        ThemeService.ApplyToResources(resources, ThemeService.DarkPalette);
+        Assert.Same(bg, resources["Bg"]);
+        Assert.Equal(ThemeService.ParseColor(ThemeService.DarkPalette.GetHex("Bg")!), bg.Color);
+    }
 }

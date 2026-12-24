@@ -172,7 +172,7 @@ public sealed class TrayIconService : IDisposable
     private void BuildMenu()
     {
         CancelWindowThumbnails();
-        foreach (Forms.ToolStripItem old in _menu.Items) old.Dispose();
+        foreach (Forms.ToolStripItem old in _menu.Items.Cast<Forms.ToolStripItem>().ToList()) old.Dispose();
         _menu.Items.Clear();
         DarkMenuRenderer.Apply(_menu);
 

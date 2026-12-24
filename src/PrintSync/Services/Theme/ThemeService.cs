@@ -216,17 +216,34 @@ public static class ThemeService
         Application? app = Application.Current;
         if (app is null) return;
 
+        ApplyToResources(app.Resources, palette);
+    }
+
+    /// <summary>
+    /// Applies a palette to a resource dictionary. Brushes declared in App.xaml are frozen by
+    /// WPF's BAML loader, so a frozen brush is replaced once with an unfrozen one before any
+    /// window is created; later theme switches mutate that same brush in place so both
+    /// StaticResource and DynamicResource consumers follow the theme.
+    /// </summary>
+    internal static void ApplyToResources(ResourceDictionary resources, ThemePalette palette)
+    {
         foreach ((string key, string hex) in palette.Colors)
         {
             Color color = ParseColor(hex);
-            if (app.Resources[key] is SolidColorBrush existing)
+            if (resources[key] is SolidColorBrush existing)
             {
-                // Mutate in place so StaticResource references (if any) also follow the theme.
-                existing.Color = color;
+                if (existing.IsFrozen)
+                {
+                    resources[key] = new SolidColorBrush(color);
+                }
+                else
+                {
+                    existing.Color = color;
+                }
             }
             else
             {
-                app.Resources[key] = new SolidColorBrush(color);
+                resources[key] = new SolidColorBrush(color);
             }
         }
     }
