@@ -19,6 +19,12 @@ public class HotkeyCaptureBox : TextBox
     private DispatcherTimer? _flashTimer;
     private Brush? _normalBorderBrush;
 
+    static HotkeyCaptureBox()
+    {
+        // Inherit the themed implicit TextBox style instead of the default unthemed system TextBox style.
+        DefaultStyleKeyProperty.OverrideMetadata(typeof(HotkeyCaptureBox), new FrameworkPropertyMetadata(typeof(TextBox)));
+    }
+
     public HotkeyCaptureBox()
     {
         IsReadOnly = true;

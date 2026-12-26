@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PrintSync.Services;
@@ -48,7 +49,11 @@ public partial class TextSelectOverlayWindow : Window
     public string SelectedText { get; private set; } = "";
     public string? UrlToOpen { get; private set; }
 
-    public TextSelectOverlayWindow(BitmapSource screenshot, IReadOnlyList<OcrBlock> blocks)
+    public TextSelectOverlayWindow(
+        BitmapSource screenshot,
+        IReadOnlyList<OcrBlock> blocks,
+        bool isScreenCapture = true,
+        Window? owner = null)
     {
         InitializeComponent();
         ArgumentNullException.ThrowIfNull(screenshot);
@@ -57,12 +62,31 @@ public partial class TextSelectOverlayWindow : Window
         _imgHeight = screenshot.PixelHeight;
         _blocks = blocks.Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Text) && b.Width > 0 && b.Height > 0).ToList();
         BackgroundImage.Source = screenshot;
-        Magnifier.Attach(screenshot, WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY);
+        if (owner is not null) Owner = owner;
 
-        Left = SystemParameters.VirtualScreenLeft;
-        Top = SystemParameters.VirtualScreenTop;
-        Width = SystemParameters.VirtualScreenWidth;
-        Height = SystemParameters.VirtualScreenHeight;
+        if (isScreenCapture)
+        {
+            Magnifier.Attach(screenshot, WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY);
+            Left = SystemParameters.VirtualScreenLeft;
+            Top = SystemParameters.VirtualScreenTop;
+            Width = SystemParameters.VirtualScreenWidth;
+            Height = SystemParameters.VirtualScreenHeight;
+        }
+        else
+        {
+            Magnifier.Attach(screenshot, 0, 0);
+            Rect workArea = GetWorkArea(owner);
+            double maxWidth = Math.Max(1, workArea.Width - 48);
+            double maxHeight = Math.Max(1, workArea.Height - 72);
+            double scale = Math.Min(1, Math.Min(maxWidth / Math.Max(1, _imgWidth), maxHeight / Math.Max(1, _imgHeight)));
+            Width = Math.Max(1, _imgWidth * scale);
+            Height = Math.Max(1, _imgHeight * scale);
+
+            double centerX = owner is not null ? owner.Left + owner.ActualWidth / 2 : workArea.Left + workArea.Width / 2;
+            double centerY = owner is not null ? owner.Top + owner.ActualHeight / 2 : workArea.Top + workArea.Height / 2;
+            Left = Math.Clamp(centerX - Width / 2, workArea.Left + 12, Math.Max(workArea.Left + 12, workArea.Right - Width - 12));
+            Top = Math.Clamp(centerY - Height / 2, workArea.Top + 12, Math.Max(workArea.Top + 12, workArea.Bottom - Height - 12));
+        }
 
         Loaded += (_, _) =>
         {
@@ -70,6 +94,28 @@ public partial class TextSelectOverlayWindow : Window
             Activate();
             Focus();
         };
+    }
+
+    private static Rect GetWorkArea(Window? owner)
+    {
+        try
+        {
+            if (owner is not null)
+            {
+                System.Windows.Forms.Screen screen = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(owner).Handle);
+                Matrix toDip = PresentationSource.FromVisual(owner)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                System.Drawing.Rectangle workAreaPixels = screen.WorkingArea;
+                Point topLeft = toDip.Transform(new Point(workAreaPixels.Left, workAreaPixels.Top));
+                Point bottomRight = toDip.Transform(new Point(workAreaPixels.Right, workAreaPixels.Bottom));
+                return new Rect(topLeft, bottomRight);
+            }
+        }
+        catch
+        {
+            // Fall back to the primary work area when the owner monitor is unavailable.
+        }
+
+        return SystemParameters.WorkArea;
     }
 
     private static Brush Frozen(Brush brush)

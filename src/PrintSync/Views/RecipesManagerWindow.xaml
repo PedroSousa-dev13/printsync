@@ -6,7 +6,7 @@
         Title="{local:Loc Recipes_Title}" Width="1000" Height="660" MinWidth="920" MinHeight="580"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="CanResizeWithGrip" ShowInTaskbar="False"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Bg}">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}">
         <Grid Margin="18">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -52,7 +52,7 @@
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="{local:Loc Recipes_Hotkey}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,4"/>
-                                <controls:HotkeyCaptureBox x:Name="HotkeyBox" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5" TextChanged="RecipeForm_Changed"/>
+                                <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" x:Name="HotkeyBox" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5" TextChanged="RecipeForm_Changed"/>
                             </StackPanel>
                         </Grid>
                         <TextBlock x:Name="HotkeyHintText" Foreground="{DynamicResource Danger}" FontSize="11" Margin="0,4,0,0"/>
@@ -83,7 +83,7 @@
                             <Button Style="{StaticResource GhostAction}" Content="↓" Click="MoveStepDown_Click" Padding="9,5" FontSize="11.5" Margin="0,0,6,4"/>
                         </WrapPanel>
 
-                        <Border Background="{DynamicResource InputBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,6,0,0" MinHeight="110">
+                        <Border Background="{DynamicResource InputBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="3" Padding="12" Margin="0,6,0,0" MinHeight="110">
                             <StackPanel x:Name="StepEditorPanel"/>
                         </Border>
 

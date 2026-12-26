@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Width="88" Height="28">
-    <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SurfaceEditor}">
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="3" Background="{DynamicResource SurfaceEditor}">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="24"/>

@@ -8,7 +8,7 @@
         ResizeMode="NoResize" WindowStartupLocation="Manual"
         FontFamily="Segoe UI" Foreground="{DynamicResource Text}"
         MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave">
-    <Border x:Name="Card" Background="{DynamicResource OverlayScrimToast}" BorderBrush="{DynamicResource SelectionBrush}" BorderThickness="1" CornerRadius="12" Padding="12"
+    <Border x:Name="Card" Background="{DynamicResource OverlayScrimToast}" BorderBrush="{DynamicResource SelectionBrush}" BorderThickness="1" CornerRadius="4" Padding="12"
             MouseLeftButtonUp="Card_MouseLeftButtonUp" Cursor="Hand">
         <Grid>
             <Grid.ColumnDefinitions>
@@ -17,7 +17,7 @@
                 <ColumnDefinition Width="26"/>
             </Grid.ColumnDefinitions>
 
-            <Border Width="72" Height="46" CornerRadius="6" Background="{DynamicResource SurfaceDeep}" ClipToBounds="True" VerticalAlignment="Top">
+            <Border Width="72" Height="46" CornerRadius="3" Background="{DynamicResource SurfaceDeep}" ClipToBounds="True" VerticalAlignment="Top">
                 <Image x:Name="ThumbImage" Stretch="UniformToFill"/>
             </Border>
 

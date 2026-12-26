@@ -168,6 +168,7 @@ public partial class MainWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
+        WorkAreaMaximizer.Attach(this);
         _hotkeyManager = new HotkeyManager(_hwnd);
         RegisterHotkeys();
         ApplyPrintScreenOnStartup();
@@ -420,7 +421,7 @@ public partial class MainWindow : Window
     private void UpdateHotkeyUi()
     {
         var (region, full, window) = _settings.Hotkeys.Resolve();
-        StatusText.Text = Loc.Format("Status_HotkeysOk", region.ToString(), full.ToString(), window.ToString());
+        StatusText.Text = Loc.Get("Status_ReadyLibrary");
         EmptySubtitle.Text = Loc.Format("Empty_Subtitle", region.ToString());
         RegionHotkeyHint.Text = region.ToString();
         FullscreenHotkeyHint.Text = full.ToString();
@@ -1116,46 +1117,52 @@ public partial class MainWindow : Window
 
     private async void RegionCapture_Click(object sender, RoutedEventArgs e) => await StartRegionCaptureAsync();
 
-    private void FullscreenCapture_Click(object sender, RoutedEventArgs e)
+    /// <summary>Global hotkey to show next to a menu entry; empty when the action has none.</summary>
+    private string MenuShortcut(string action)
     {
-        // Left-click keeps fast default capture when ScreenCaptureMode is fixed or with modifier? Show the
-        // monitor/halves preset menu as specified in M11 (full default capture is the first item).
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
-
-        var defaultItem = new Forms.ToolStripMenuItem(Loc.Get("Action_Fullscreen"))
-        {
-            Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold)
-        };
-        defaultItem.Click += (_, _) => _ = StartFullscreenCaptureAsync();
-        menu.Items.Add(defaultItem);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        TrayIconService.AddFullScreenPresetItems(menu.Items, Loc, (preset, monitorIndex) => _ = StartScreenPresetCaptureAsync(preset, monitorIndex));
-
-        Point origin = FullscreenButton.TranslatePoint(new Point(0, FullscreenButton.ActualHeight), this);
-        Point screen = PointToScreen(origin);
-        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+        try { return _settings.Hotkeys.ResolveAll().TryGetValue(action, out HotkeyBinding binding) ? binding.ToString() : ""; }
+        catch { return ""; }
     }
 
-    private void Delay_Click(object sender, RoutedEventArgs e)
+    private static Forms.ToolStripMenuItem MenuEntry(string text, Action action, string shortcut = "", string? toolTip = null)
     {
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
+        var item = new Forms.ToolStripMenuItem(text) { ShortcutKeyDisplayString = shortcut, ToolTipText = toolTip };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void FullscreenCapture_Click(object sender, RoutedEventArgs e) =>
+        DarkMenuRenderer.ShowBelow(BuildFullscreenMenu(), FullscreenButton);
+
+    private Forms.ContextMenuStrip BuildFullscreenMenu()
+    {
+        // The default capture comes first; monitor and half-screen presets follow (M11).
+        var menu = new Forms.ContextMenuStrip();
+        Forms.ToolStripMenuItem defaultItem = MenuEntry(Loc.Get("Action_Fullscreen"),
+            () => _ = StartFullscreenCaptureAsync(), MenuShortcut("fullscreen"));
+        defaultItem.Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold);
+        menu.Items.Add(defaultItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        TrayIconService.AddFullScreenPresetItems(menu.Items, Loc, (preset, monitorIndex) => _ = StartScreenPresetCaptureAsync(preset, monitorIndex));
+        return menu;
+    }
+
+    private void Delay_Click(object sender, RoutedEventArgs e) =>
+        DarkMenuRenderer.ShowBelow(BuildDelayMenu(), DelayButton);
+
+    private Forms.ContextMenuStrip BuildDelayMenu()
+    {
+        var menu = new Forms.ContextMenuStrip();
+        DarkMenuRenderer.ReserveChecks(menu);
+        bool wholeSeconds = _settings.DelayMilliseconds <= 0 || _settings.DelayMilliseconds % 1000 == 0;
         foreach (int seconds in AppSettings.TrayDelayChoices)
         {
-            var item = new Forms.ToolStripMenuItem(seconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_SecondsFull", seconds))
-            {
-                Checked = seconds == _settings.DelaySeconds
-            };
             int value = seconds;
-            item.Click += (_, _) => SetDelay(value);
+            Forms.ToolStripMenuItem item = MenuEntry(TrayIconService.DelayLabel(Loc, value), () => SetDelay(value));
+            item.Checked = wholeSeconds && value == _settings.DelaySeconds;
             menu.Items.Add(item);
         }
-
-        Point origin = DelayButton.TranslatePoint(new Point(0, DelayButton.ActualHeight), this);
-        Point screen = PointToScreen(origin);
-        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+        return menu;
     }
 
     private void WindowCapture_Click(object sender, RoutedEventArgs e)
@@ -1172,20 +1179,14 @@ public partial class MainWindow : Window
         }
 
         var menu = new Forms.ContextMenuStrip();
-        DarkMenuRenderer.Apply(menu);
         bool showThumbs = _settings.ShowWindowThumbnails;
-        menu.ShowImageMargin = showThumbs;
+        if (showThumbs && windows.Count > 0) DarkMenuRenderer.ReserveImages(menu);
 
-        var pick = new Forms.ToolStripMenuItem(Loc.Get("Menu_PickWindow"))
-        {
-            Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold)
-        };
-        pick.Click += (_, _) => _ = StartWindowPickAsync();
+        Forms.ToolStripMenuItem pick = MenuEntry(Loc.Get("Menu_PickWindow"), () => _ = StartWindowPickAsync(), MenuShortcut("window_pick"));
+        pick.Font = new Drawing.Font(menu.Font, Drawing.FontStyle.Bold);
         menu.Items.Add(pick);
-
-        var activeItem = new Forms.ToolStripMenuItem(Loc.Get("Menu_ActiveWindow"));
-        activeItem.Click += (_, _) => _ = StartActiveWindowCaptureAsync();
-        menu.Items.Add(activeItem);
+        menu.Items.Add(MenuEntry(Loc.Get("Menu_ActiveWindow"), () => _ = StartActiveWindowCaptureAsync(),
+            MenuShortcut(HotkeySettings.ActionActiveWindow)));
         menu.Items.Add(new Forms.ToolStripSeparator());
 
         var itemList = new List<Forms.ToolStripMenuItem>();
@@ -1199,7 +1200,8 @@ public partial class MainWindow : Window
             {
                 var item = new Forms.ToolStripMenuItem(Shorten(window.Title, 60))
                 {
-                    ImageScaling = Forms.ToolStripItemImageScaling.None
+                    ImageScaling = Forms.ToolStripItemImageScaling.None,
+                    ToolTipText = window.Title
                 };
                 item.Click += (_, _) => _ = CaptureWindowAsync(window);
                 menu.Items.Add(item);
@@ -1213,10 +1215,6 @@ public partial class MainWindow : Window
         {
             try { thumbCts.Cancel(); } catch { }
             WindowThumbnailProvider.DisposeItemImages(itemList);
-            foreach (Forms.ToolStripItem it in menu.Items.Cast<Forms.ToolStripItem>().ToList())
-            {
-                try { it.Dispose(); } catch { }
-            }
             try { thumbCts.Dispose(); } catch { }
         };
 
@@ -1225,8 +1223,7 @@ public partial class MainWindow : Window
             _ = WindowThumbnailProvider.PopulateThumbnailsAsync(menu, itemList, windows, thumbCts.Token, uiContext);
         }
 
-        var p = PointToScreen(new Point(0, WindowButton.ActualHeight + 44));
-        menu.Show(new Drawing.Point((int)p.X, (int)p.Y));
+        DarkMenuRenderer.ShowBelow(menu, WindowButton);
     }
 
     private static string Shorten(string text, int max)
@@ -1298,7 +1295,7 @@ public partial class MainWindow : Window
                     CursorCapture.DrawCursorOnBitmap(cropped, new Drawing.Rectangle(screenX, screenY, cropped.Width, cropped.Height));
 
                 SaveSettings();
-                await SetCaptureAsync(cropped, Loc.Get("Mode_Region"), fgTitle, fgApp, postOverride);
+                await SetCaptureAsync(cropped, Loc.Get("Mode_Region"), fgTitle, fgApp, postOverride, copyOnly: overlay.CopyOnlyRequested);
             }
             else if (wasVisible)
             {
@@ -1342,7 +1339,7 @@ public partial class MainWindow : Window
                 if (_settings.CaptureMousepointer)
                     CursorCapture.DrawCursorOnBitmap(cropped, new Drawing.Rectangle(screenX, screenY, cropped.Width, cropped.Height));
                 SaveSettings();
-                await SetCaptureAsync(cropped, Loc.Get("Mode_FixedSize"), fgTitle, fgApp, postOverride);
+                await SetCaptureAsync(cropped, Loc.Get("Mode_FixedSize"), fgTitle, fgApp, postOverride, copyOnly: overlay.CopyOnlyRequested);
             }
             else if (wasVisible)
             {
@@ -1766,7 +1763,7 @@ public partial class MainWindow : Window
     private sealed record PostCaptureRequest(string Mode, List<string>? Destinations = null);
 
     private async Task SetCaptureAsync(Bitmap bmp, string mode, string title, string appName = "",
-        PostCaptureRequest? postOverride = null, bool forceShowMain = false, bool saveCaptureToFolder = true)
+        PostCaptureRequest? postOverride = null, bool forceShowMain = false, bool saveCaptureToFolder = true, bool copyOnly = false)
     {
         byte[] png = ScreenCapture.ToPng(bmp);
         string info = $"{bmp.Width} × {bmp.Height} px · PNG · {mode}";
@@ -1790,6 +1787,15 @@ public partial class MainWindow : Window
             Mode = mode ?? "",
             Timestamp = DateTimeOffset.Now
         };
+
+        // Ctrl+C from the selection overlay: put the image on the clipboard immediately,
+        // before any Library/folder disk writes, then close without opening the app.
+        bool? immediateCopyResult = null;
+        if (copyOnly)
+        {
+            immediateCopyResult = await ClipboardHelper.CopyImageAsync(png, _settings.ClipboardFormats);
+            status = immediateCopyResult == true ? Loc.Get("Status_ImageCopied") : Loc.Get("Status_ClipboardCopyFailed");
+        }
 
         if (_settings.SaveToLibrary)
         {
@@ -1856,11 +1862,12 @@ public partial class MainWindow : Window
             catch (Exception ex) { AppLog.Warn("QR/barcode scan on capture failed", ex); }
         }
 
-        await RunPostCaptureAsync(ctx, postOverride, forceShowMain);
+        await RunPostCaptureAsync(ctx, copyOnly ? new PostCaptureRequest(AppSettings.PostModeAuto, ["copy_image"]) : postOverride,
+            forceShowMain && !copyOnly, immediateCopyResult);
         if (automaticSaveError is not null || librarySaveError is not null)
         {
             StatusText.Text = string.Join(" · ", new[] { automaticSaveError, librarySaveError }.OfType<string>());
-            ShowMain();
+            if (!copyOnly) ShowMain();
         }
     }
 
@@ -1873,8 +1880,19 @@ public partial class MainWindow : Window
         OpenEditorAsync = OpenEditorForPipelineAsync
     };
 
-    private async Task RunPostCaptureAsync(ExportContext ctx, PostCaptureRequest? postOverride, bool forceShowMain)
+    private async Task RunPostCaptureAsync(ExportContext ctx, PostCaptureRequest? postOverride, bool forceShowMain, bool? preCopiedResult = null)
     {
+        if (preCopiedResult is bool alreadyCopied)
+        {
+            string message = alreadyCopied ? Loc.Get("Status_ImageCopied") : Loc.Get("Status_ClipboardCopyFailed");
+            var copySummary = new DestinationDispatchSummary { Context = ctx, LastMessage = message };
+            copySummary.Results.Add(alreadyCopied
+                ? DestinationResult.Ok("copy_image", message)
+                : DestinationResult.Fail("copy_image", message));
+            ApplyPostPipelineOutcome(copySummary, forceShowMain: false);
+            return;
+        }
+
         string mode = AppSettings.NormalizePostCaptureMode(postOverride?.Mode ?? (forceShowMain ? AppSettings.PostModePreview : _settings.PostCaptureMode));
         var deps = BuildDestinationDeps();
         var dispatcher = new DestinationDispatcher(CoreDestinationFactory.CreateHandlers(deps));
@@ -2393,10 +2411,12 @@ public partial class MainWindow : Window
             ShowSilentToast(Loc.Get("Status_NoLastCaptureToOpen"));
     }
 
-    private void Uploads_Click(object sender, RoutedEventArgs e)
+    private void Uploads_Click(object sender, RoutedEventArgs e) =>
+        DarkMenuRenderer.ShowBelow(BuildUploadsMenu(), UploadsButton);
+
+    private Forms.ContextMenuStrip BuildUploadsMenu()
     {
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
+        var menu = new Forms.ContextMenuStrip();
 
         IReadOnlyList<UploadRecord> uploads;
         try { uploads = _history.GetRecentUploads(20); }
@@ -2414,7 +2434,7 @@ public partial class MainWindow : Window
                 string url = u.Url;
                 string direct = u.DirectUrl;
                 string deleteToken = u.DeleteToken;
-                var item = new Forms.ToolStripMenuItem(Loc.Format("Uploads_CopyLinkFmt", Shorten(url.Length > 0 ? url : u.Provider, 40)))
+                var item = new Forms.ToolStripMenuItem(Shorten(url.Length > 0 ? url : u.Provider, 48))
                 {
                     ToolTipText = $"{u.Timestamp.ToLocalTime():yyyy-MM-dd HH:mm} · {u.Provider} · {url}"
                 };
@@ -2488,13 +2508,7 @@ public partial class MainWindow : Window
             menu.Items.Add(clear);
         }
 
-        menu.Closed += (_, _) =>
-        {
-            foreach (Forms.ToolStripItem it in menu.Items.Cast<Forms.ToolStripItem>().ToList()) { try { it.Dispose(); } catch { } }
-        };
-
-        var p = UploadsButton.PointToScreen(new Point(0, UploadsButton.ActualHeight));
-        menu.Show(new Drawing.Point((int)p.X, (int)p.Y));
+        return menu;
     }
 
     // ----- M6: scrolling capture, animated GIF and recipes -----
@@ -2595,79 +2609,55 @@ public partial class MainWindow : Window
         }
     }
 
-    private void More_Click(object sender, RoutedEventArgs e)
+    private void More_Click(object sender, RoutedEventArgs e) =>
+        DarkMenuRenderer.ShowBelow(BuildMoreMenu(), MoreButton);
+
+    private Forms.ContextMenuStrip BuildMoreMenu()
     {
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
+        var menu = new Forms.ContextMenuStrip();
 
-        var scrolling = new Forms.ToolStripMenuItem(Loc.Get("Action_Scrolling"))
-        {
-            ToolTipText = Loc.Get("Tooltip_Scrolling")
-        };
-        scrolling.Click += (_, _) => _ = StartScrollingCaptureAsync();
-        menu.Items.Add(scrolling);
+        var advanced = new Forms.ToolStripMenuItem(Loc.Get("Menu_AdvancedCapture"));
+        advanced.DropDownItems.Add(MenuEntry(Loc.Get("Tray_LastRegion"), () => _ = StartLastRegionCaptureAsync(),
+            MenuShortcut(HotkeySettings.ActionLastRegion)));
+        advanced.DropDownItems.Add(MenuEntry(Loc.Get("Action_Scrolling"), () => _ = StartScrollingCaptureAsync(),
+            toolTip: Loc.Get("Tooltip_Scrolling")));
+        advanced.DropDownItems.Add(new Forms.ToolStripSeparator());
+        advanced.DropDownItems.Add(MenuEntry(Loc.Get("Action_RecordGif"), () => _ = StartRecordGifAsync(),
+            toolTip: Loc.Get("Tooltip_RecordGif")));
+        advanced.DropDownItems.Add(MenuEntry(Loc.Get("Action_RecordVideo"), () => _ = StartRecordVideoAsync(),
+            toolTip: Loc.Get("Tooltip_RecordVideo")));
+        menu.Items.Add(advanced);
 
-        var gif = new Forms.ToolStripMenuItem(Loc.Get("Action_RecordGif"))
-        {
-            ToolTipText = Loc.Get("Tooltip_RecordGif")
-        };
-        gif.Click += (_, _) => _ = StartRecordGifAsync();
-        menu.Items.Add(gif);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        var collage = new Forms.ToolStripMenuItem(Loc.Get("Action_Collage"))
-        {
-            ToolTipText = Loc.Get("Tooltip_Collage")
-        };
-        collage.Click += (_, _) => _ = OpenCollageAsync();
-        menu.Items.Add(collage);
-
-        var video = new Forms.ToolStripMenuItem(Loc.Get("Action_RecordVideo"))
-        {
-            ToolTipText = Loc.Get("Tooltip_RecordVideo")
-        };
-        video.Click += (_, _) => _ = StartRecordVideoAsync();
-        menu.Items.Add(video);
-
-        var emailItem = new Forms.ToolStripMenuItem(Loc.Get("Dest_Email"))
-        {
-            ToolTipText = Loc.Get("Tooltip_Email")
-        };
-        emailItem.Click += async (_, _) => await RunDirectDestinationAsync("email");
-        menu.Items.Add(emailItem);
-
-        if (WindowsShareService.IsSupported())
-        {
-            var shareItem = new Forms.ToolStripMenuItem(Loc.Get("Dest_WinShare"))
-            {
-                ToolTipText = Loc.Get("Tooltip_WinShare")
-            };
-            shareItem.Click += async (_, _) => await RunDirectDestinationAsync("win_share");
-            menu.Items.Add(shareItem);
-        }
-        menu.Items.Add(new Forms.ToolStripSeparator());
+        var create = new Forms.ToolStripMenuItem(Loc.Get("Menu_Create"));
+        create.DropDownItems.Add(MenuEntry(Loc.Get("Tray_OpenImageFile"), OpenImageFileFromDialog));
+        create.DropDownItems.Add(MenuEntry(Loc.Get("Tray_ClipboardImage"), () => _ = CaptureClipboardImageAsync(),
+            MenuShortcut(HotkeySettings.ActionClipboardImage)));
+        create.DropDownItems.Add(MenuEntry(Loc.Get("Action_Collage"), () => _ = OpenCollageAsync(),
+            toolTip: Loc.Get("Tooltip_Collage")));
+        menu.Items.Add(create);
 
         var recipes = new Forms.ToolStripMenuItem(Loc.Get("Action_Recipes"));
         if (_settings.Recipes.Count == 0)
             recipes.DropDownItems.Add(new Forms.ToolStripMenuItem(Loc.Get("Menu_NoRecipes")) { Enabled = false });
-        else
-            foreach (CaptureRecipe recipe in _settings.Recipes)
-            {
-                CaptureRecipe captured = recipe;
-                var item = new Forms.ToolStripMenuItem(captured.Name) { ToolTipText = captured.Mode };
-                item.Click += (_, _) => _ = RunRecipeAsync(captured);
-                recipes.DropDownItems.Add(item);
-            }
-
-        var manage = new Forms.ToolStripMenuItem(Loc.Get("Menu_ManageRecipes"));
-        manage.Click += (_, _) => OpenSettings();
+        foreach (CaptureRecipe recipe in _settings.Recipes)
+        {
+            CaptureRecipe captured = recipe;
+            recipes.DropDownItems.Add(MenuEntry(Shorten(captured.Name, 48), () => _ = RunRecipeAsync(captured),
+                toolTip: $"{captured.Name} · {captured.Mode}"));
+        }
         recipes.DropDownItems.Add(new Forms.ToolStripSeparator());
-        recipes.DropDownItems.Add(manage);
+        recipes.DropDownItems.Add(MenuEntry(Loc.Get("Menu_ManageRecipes"), OpenRecipesManager));
         menu.Items.Add(recipes);
 
-        Point origin = MoreButton.TranslatePoint(new Point(0, MoreButton.ActualHeight), this);
-        Point screen = PointToScreen(origin);
-        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        var send = new Forms.ToolStripMenuItem(Loc.Get("Menu_Send"));
+        send.DropDownItems.Add(MenuEntry(Loc.Get("Dest_Email"), () => _ = RunDirectDestinationAsync("email"),
+            toolTip: Loc.Get("Tooltip_Email")));
+        if (WindowsShareService.IsSupported())
+            send.DropDownItems.Add(MenuEntry(Loc.Get("Dest_WinShare"), () => _ = RunDirectDestinationAsync("win_share"),
+                toolTip: Loc.Get("Tooltip_WinShare")));
+        menu.Items.Add(send);
+        return menu;
     }
 
     private async Task StartRecordVideoAsync()
@@ -3054,7 +3044,7 @@ public partial class MainWindow : Window
         _suppressSelection = false;
 
         RecentCountText.Text = query.Length == 0
-            ? $"{_allRecent.Count} / {_settings.MaxHistory}"
+            ? _allRecent.Count.ToString()
             : Loc.Format("Recent_FilteredCount", _recent.Count, _allRecent.Count);
     }
 
@@ -3127,33 +3117,21 @@ public partial class MainWindow : Window
         }
 
         if (RecentList.SelectedItem is not RecentItem item) return;
+        DarkMenuRenderer.ShowAtCursor(BuildRecentMenu(item), Dispatcher);
+    }
 
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
-        var editItem = new Forms.ToolStripMenuItem(Loc.Get("Action_Edit"));
-        editItem.Click += (_, _) => OpenLibraryItemInEditor(item);
-        menu.Items.Add(editItem);
-        menu.Items.Add(new Forms.ToolStripSeparator());
+    private Forms.ContextMenuStrip BuildRecentMenu(RecentItem item)
+    {
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add(MenuEntry(Loc.Get("Action_Edit"), () => OpenLibraryItemInEditor(item)));
 
-        var copy = new Forms.ToolStripMenuItem(Loc.Get("Action_CopyImage")) { Enabled = _lastPng is not null };
-        copy.Click += async (_, _) =>
-        {
-            if (_lastPng is null) return;
-            bool ok = await ClipboardHelper.CopyImageAsync(_lastPng, _settings.ClipboardFormats);
-            StatusText.Text = ok ? Loc.Get("Status_ImageCopied") : Loc.Get("Status_ClipboardCopyFailed");
-        };
+        Forms.ToolStripMenuItem copy = MenuEntry(Loc.Get("Action_CopyImage"), () => _ = CopyCurrentCaptureAsync(), "Ctrl+C");
+        copy.Enabled = _lastPng is not null;
         menu.Items.Add(copy);
-
-        var openFolder = new Forms.ToolStripMenuItem("Show in Explorer");
-        openFolder.Click += (_, _) => RevealInExplorer(item.FilePath);
-        menu.Items.Add(openFolder);
-
+        menu.Items.Add(MenuEntry(Loc.Get("Menu_ShowInExplorer"), () => RevealInExplorer(item.FilePath)));
         menu.Items.Add(new Forms.ToolStripSeparator());
-        var delete = new Forms.ToolStripMenuItem(Loc.Get("Recent_DeleteToolTip"));
-        delete.Click += (_, _) => DeleteRecent(item);
-        menu.Items.Add(delete);
-
-        menu.Show(Forms.Cursor.Position);
+        menu.Items.Add(MenuEntry(Loc.Get("Recent_DeleteToolTip"), () => DeleteRecent(item)));
+        return menu;
     }
 
     private void DeleteRecent_Click(object sender, RoutedEventArgs e)
@@ -3204,6 +3182,13 @@ public partial class MainWindow : Window
             }
         }
         StatusText.Text = Loc.Get("Status_CaptureDeleted");
+    }
+
+    private async Task CopyCurrentCaptureAsync()
+    {
+        if (_lastPng is not { Length: > 0 } png) return;
+        bool ok = await ClipboardHelper.CopyImageAsync(png, _settings.ClipboardFormats);
+        StatusText.Text = ok ? Loc.Get("Status_ImageCopied") : Loc.Get("Status_ClipboardCopyFailed");
     }
 
     private static void RevealInExplorer(string filePath)

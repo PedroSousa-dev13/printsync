@@ -5,7 +5,7 @@
         Title="{local:Loc Editor_QrTitle}" Width="460" SizeToContent="Height" MinWidth="460"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Bg}">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}">
         <Grid Margin="20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -49,7 +49,7 @@
                 </WrapPanel>
 
                 <Border Background="{DynamicResource SurfaceDeep}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                        CornerRadius="8" Margin="0,14,0,0" Padding="10" HorizontalAlignment="Center">
+                        CornerRadius="3" Margin="0,14,0,0" Padding="10" HorizontalAlignment="Center">
                     <Image x:Name="PreviewImage" Width="160" Height="160" Stretch="Uniform"/>
                 </Border>
                 <TextBlock x:Name="ValidationText" Foreground="{DynamicResource Danger}" FontSize="11.5" Margin="0,8,0,0" Visibility="Collapsed"/>

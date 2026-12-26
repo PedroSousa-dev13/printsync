@@ -258,8 +258,8 @@ public sealed class AppSettings
     /// <summary>User-defined capture recipes (mode + delay + post-capture action).</summary>
     public List<Capture.CaptureRecipe> Recipes { get; set; } = [];
 
-    /// <summary>UI theme: system (follows Windows), dark (default) or light.</summary>
-    public string UiTheme { get; set; } = Theme.ThemeService.Dark;
+    /// <summary>UI theme: system (follows Windows), dark or light.</summary>
+    public string UiTheme { get; set; } = Theme.ThemeService.System;
 
     /// <summary>Master switch for global hotkeys (temporarily suspend without deleting bindings).</summary>
     public bool HotkeysEnabled { get; set; } = true;

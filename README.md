@@ -1,12 +1,37 @@
-# PrintSync
-
-A modern, local-first screenshot app for Windows: fast capture, a clean editor with privacy redaction, offline OCR, a searchable recent-captures library, and configurable sharing.
+﻿<div align="center">
+  <img src="src/PrintSync/Assets/PrintSync.png" alt="PrintSync logo" width="112" height="112">
+  <h1>PrintSync</h1>
+  <p><strong>Fast, local-first screenshot capture, editing, offline OCR and instant clipboard sharing for Windows.</strong></p>
+  <p>
+    <a href="https://github.com/PedroSousa-dev13/printsync/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/PedroSousa-dev13/printsync?label=latest&color=C99B3B"></a>
+    <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-1C2333">
+    <img alt=".NET" src="https://img.shields.io/badge/.NET-10-512BD4">
+    <img alt="License" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-2E7D32">
+  </p>
+  <p>
+    <a href="https://github.com/PedroSousa-dev13/printsync/releases/latest"><strong>Download for Windows (GitHub)</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases"><strong>GitLab Releases</strong></a>
+  </p>
+</div>
 
 Built from scratch in C# / WPF on .NET 10. No code, assets or translations are copied from Greenshot; the project is an independent clean-room implementation licensed under MIT OR Apache-2.0.
 
+## Downloads & installation
+
+- **Installer (`PrintSync-1.14.0-Setup.exe`)** or **Portable ZIP (`PrintSync-1.14.0-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
+
 ## Status
 
-All planned milestones are implemented in code — **current release: `v1.13.1`** (M1–M20, M16 and v2.x, now including M15.2 Windows Share and M15.3 Email). M20.3 advanced custom HTTP uploader was removed from scope. See the [Roadmap](#roadmap) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for details. Current features:
+All planned milestones are implemented in code — **current release: `v1.14.0`**.
+
+### What's new in v1.14.0
+
+- **Brand-new app icon:** modern navy-and-gold aperture/capture icon across executable, windows, tray and sidebar.
+- **Redesigned Settings:** left navigation rail with icons and live search, card-based sections, consistent toggle rows and inputs, human-friendly English and Portuguese labels (no all-caps developer strings or internal IDs).
+- **Cleaner Editor ribbon & window chrome:** all 15 tools on one single-line ribbon grouped by function (Select/Crop · Shapes · Draw & text · Highlight/Magnify · Privacy/Redaction), icon-style curved Undo/Redo arrows with theme-aware history menu, compact property pills, dedicated bottom action bar and full work-area awareness when maximized.
+- **Copy instantly from region selection:** press `Ctrl+C` on the selection overlay to copy the region straight to the clipboard and close without opening the main window or running post-capture flows.
+- **Refreshed main window:** card-based recent list, equal-height capture mode buttons, clean icon empty state, grouped preview actions and no version/dev footer text. M20.3 advanced custom HTTP uploader was removed from scope. See the [Roadmap](#roadmap) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for details. Current features:
 
 - Region capture with a full-desktop selection overlay (multi-monitor virtual screen)
 - Full-screen capture
@@ -53,8 +78,8 @@ Example MCP configuration entry:
   - **Single-instance & IPC:** a per-profile named Mutex plus user-restricted Named Pipe server (`PipeOptions.CurrentUserOnly`, length-prefixed JSON frames up to 64 MB) prevents multiple tray instances. Launching `PrintSync.exe` again forwards `show` (or `open_file` for a file path) to the running instance; `--minimized` exits quietly. Control commands: `PrintSync.exe --exit` (gracefully shuts down the running instance — also called by the Inno Setup installer before upgrading) and `PrintSync.exe --reload` (reloads `settings.json`). `--data-dir <path>` isolates settings, library, logs, Mutex and pipe for portable/testing use.
   - **Live settings hot-reload:** editing `settings.json` on disk reloads settings and re-registers hotkeys automatically (debounced, ignored while the Settings dialog is open).
   - **Diagnostics & logs:** daily rolling logs in `%LocalAppData%\PrintSync\logs` (14-day retention, live-readable while open, automatic redaction of Bearer tokens and secret/token/password assignments), global UI/unhandled exception hooks with a details dialog (Copy details / Open logs folder), a built-in Log Viewer with text filter and auto-refresh, and a one-click **Copy diagnostics report** button in Settings.
-  - **Hotkeys v2:** press-to-capture hotkey boxes (no typing; handles Alt chords delivered via `Key.System`, Esc to revert, Backspace/Delete to clear, supports Enter, arrows, Home/End, PageUp/PageDown, Insert/Delete, Minus/Equals), three additional optional hotkeys (**Last region**, **Active window**, **Clipboard image**), per-action external-conflict reporting (e.g. Win32 error `1409` when Greenshot holds `Alt+PrintScreen` without blocking other shortcuts), and a **Greenshot preset** button (`Ctrl+PrintScreen`, `Alt+Ctrl+Enter`, `Alt+PrintScreen`, `Shift+PrintScreen`). Startup hotkey failures are surfaced in the status line and logs.
-  - **Tabbed Settings & Per-Monitor DPI:** Settings organized into six tabs (General, Capture, Hotkeys, Library, Recipes, Export) with a fixed Save/Cancel footer; custom capture delay in milliseconds (`DelayMilliseconds`); explicit `PerMonitorV2` DPI and `longPathAware` manifest; Onboarding opens inline over Settings without closing it or altering `DialogResult`.
+  - **Hotkeys v2:** press-to-capture hotkey boxes (no typing; handles Alt chords delivered via `Key.System`, Esc to revert, Backspace/Delete to clear, supports Enter, arrows, Home/End, PageUp/PageDown, Insert/Delete, Minus/Equals), three additional optional hotkeys (**Last region**, **Active window**, **Clipboard image**), per-action external-conflict reporting (e.g. Win32 error `1409` when Greenshot holds `Alt+PrintScreen` without blocking other shortcuts), Greenshot settings import is available under Settings → General (Profiles & import). Startup hotkey failures are surfaced in the status line and logs.
+  - **Tabbed Settings & Per-Monitor DPI:** Settings organized into nine searchable sections (General, Capture, Hotkeys, Post-capture, Library & privacy, Recipes, Save & upload, External commands, Integrations) with a left navigation rail and a fixed Save/Cancel footer; custom capture delay in milliseconds (`DelayMilliseconds`); explicit `PerMonitorV2` DPI and `longPathAware` manifest; Onboarding opens inline over Settings without closing it or altering `DialogResult`.
 
 - **Daily capture v2 (M11 / v1.3.0):**
   - **Region overlay v2 & pixel loupe:** pure `SelectionSession` state machine (`Idle` → `Dragging` → `Adjusting`) with an independent handles layer (8 resize handles + interior move), clamped to screen bounds, arrow keys (1 px, Shift 10 px, Ctrl to resize), `Shift` 1:1 aspect lock and `Tab` cycle (1:1, 16:9, 4:3), Enter or double-click to confirm, and two-stage Esc (clear selection first, cancel overlay on second Esc). By default mouse-up enters Adjusting mode; `SelectionImmediateOnMouseUp` restores classic instant confirm. A pixel loupe (`19×15` neighbourhood, nearest-neighbour zoom) shows the exact center pixel HEX color, physical X/Y and selection W×H, flipping automatically near screen edges.

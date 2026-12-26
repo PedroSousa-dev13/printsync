@@ -4,7 +4,7 @@
              Width="250" Height="274" Background="Transparent"
              IsHitTestVisible="False" Focusable="False">
     <Border Background="{DynamicResource OverlayScrimSoft}" BorderBrush="{DynamicResource OverlayBorderStrong}" BorderThickness="1.5"
-            CornerRadius="10" Padding="10,8">
+            CornerRadius="4" Padding="10,8">
         <StackPanel>
             <Border Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource OverlayFillAccentSoft}" BorderThickness="1"
                     Padding="0" Width="230" Height="182" ClipToBounds="True" HorizontalAlignment="Center">

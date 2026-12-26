@@ -37,7 +37,7 @@
         <Border x:Name="SizeBadge" Visibility="Collapsed" IsHitTestVisible="False"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
                 Background="{DynamicResource OverlayScrim}" BorderBrush="{DynamicResource OverlayBorderMedium}" BorderThickness="1"
-                CornerRadius="6" Padding="10,4">
+                CornerRadius="3" Padding="10,4">
             <TextBlock x:Name="SizeText" Foreground="{DynamicResource Text}" FontFamily="Segoe UI Semibold" FontSize="13"/>
         </Border>
 

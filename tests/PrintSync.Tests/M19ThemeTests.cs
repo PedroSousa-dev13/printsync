@@ -131,4 +131,23 @@ public sealed class M19ThemeTests
         Assert.Same(bg, resources["Bg"]);
         Assert.Equal(ThemeService.ParseColor(ThemeService.DarkPalette.GetHex("Bg")!), bg.Color);
     }
+
+    [Theory]
+    [InlineData(0, 0, 1920, 1080, 0, 0, 1920, 1080)]
+    [InlineData(1920, 0, 2560, 1440, 1920, 0, 2560, 1440)]
+    [InlineData(0, 0, 1920, 1080, 0, 32, 1920, 1048)]
+    [InlineData(64, 0, 1984, 1080, 64, 0, 1920, 1080)]
+    public void MaximizeBounds_RelativeToMonitorOrigin(int mLeft, int mTop, int mRight, int mBottom,
+        int wLeft, int wTop, int wRight, int wBottom)
+    {
+        var bounds = PrintSync.Services.WorkAreaMaximizer.MaximizedBounds(
+            new PrintSync.Services.WorkAreaMaximizer.NativeRect(mLeft, mTop, mRight, mBottom),
+            new PrintSync.Services.WorkAreaMaximizer.NativeRect(wLeft, wTop, wRight, wBottom));
+
+        Assert.Equal(wLeft - mLeft, bounds.X);
+        Assert.Equal(wTop - mTop, bounds.Y);
+        Assert.Equal(wRight - wLeft, bounds.Width);
+        Assert.Equal(wBottom - wTop, bounds.Height);
+    }
+
 }

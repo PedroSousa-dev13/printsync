@@ -43,6 +43,9 @@ public partial class CaptureOverlay : Window
 
     public Int32Rect? SelectedPixelRect { get; private set; }
 
+    /// <summary>True when the user pressed Ctrl+C to copy the selection straight to the clipboard without opening the app.</summary>
+    public bool CopyOnlyRequested { get; private set; }
+
     public CaptureOverlay(BitmapSource screenshot) : this(screenshot, immediateOnMouseUp: false)
     {
     }
@@ -206,6 +209,13 @@ public partial class CaptureOverlay : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.C && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+        {
+            e.Handled = true;
+            CopyOnlyRequested = TryConfirm();
+            return;
+        }
+
         if (_fixedMode && e.Key is >= Key.D1 and <= Key.D9 && Keyboard.Modifiers == ModifierKeys.None)
         {
             e.Handled = true;

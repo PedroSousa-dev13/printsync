@@ -3,6 +3,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using Microsoft.Win32;
 using PrintSync.Services;
 using PrintSync.Services.Capture;
@@ -51,6 +53,7 @@ public partial class SettingsWindow : Window
     private readonly List<WindowCaptureRule> _windowRules = [];
     private readonly List<string> _autoPostDests = [];
     private readonly List<TitleFixRule> _titleFixRules = [];
+    private int? _settingsTabBeforeSearch;
     private int? _pendingDelayMillisecondsOverride;
     private readonly StartupService _startup = new();
 
@@ -324,6 +327,8 @@ public partial class SettingsWindow : Window
 
         UpdatePrintScreenUi();
         UpdateUploadPanels();
+        UpdateScreenModeUi();
+        UpdatePostCaptureModeUi();
         HotkeyRegionBox.TextChanged += (_, _) => UpdateHotkeyWarning();
         HotkeyFullscreenBox.TextChanged += (_, _) => UpdateHotkeyWarning();
         HotkeyWindowBox.TextChanged += (_, _) => UpdateHotkeyWarning();
@@ -335,7 +340,110 @@ public partial class SettingsWindow : Window
         Closed += (_, _) => Localizer.Instance.SetLanguagePreference(_originalLanguage);
     }
 
+    private void SettingsWindow_SourceInitialized(object? sender, EventArgs e)
+    {
+        try
+        {
+            var screen = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle);
+            Matrix toDip = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+            System.Drawing.Rectangle workAreaPixels = screen.WorkingArea;
+            Point topLeft = toDip.Transform(new Point(workAreaPixels.Left, workAreaPixels.Top));
+            Point bottomRight = toDip.Transform(new Point(workAreaPixels.Right, workAreaPixels.Bottom));
+            double maxWidth = Math.Max(360, bottomRight.X - topLeft.X - 24);
+            double maxHeight = Math.Max(420, bottomRight.Y - topLeft.Y - 32);
+
+            MinWidth = Math.Min(MinWidth, maxWidth);
+            MinHeight = Math.Min(MinHeight, maxHeight);
+            Width = Math.Min(Width, maxWidth);
+            Height = Math.Min(Height, maxHeight);
+
+            if (Owner is Window owner)
+            {
+                Left = Math.Clamp(owner.Left + (owner.ActualWidth - Width) / 2, topLeft.X, bottomRight.X - Width);
+                Top = Math.Clamp(owner.Top + (owner.ActualHeight - Height) / 2, topLeft.Y, bottomRight.Y - Height);
+            }
+        }
+        catch
+        {
+            // Keep the XAML size if current-monitor work-area information is unavailable.
+        }
+    }
+
     private string _originalLanguage { get; }
+
+    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (SettingsSearchBox is null || SettingsTabs is null) return;
+        string query = SettingsSearchBox.Text.Trim();
+        if (SettingsSearchPlaceholder is not null)
+            SettingsSearchPlaceholder.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SettingsSearchClearButton is not null)
+            SettingsSearchClearButton.Visibility = query.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        List<TabItem> tabs = SettingsTabs.Items.OfType<TabItem>().ToList();
+        if (query.Length == 0)
+        {
+            foreach (TabItem tab in tabs) tab.Visibility = Visibility.Visible;
+            if (SettingsSearchStatus is not null) SettingsSearchStatus.Visibility = Visibility.Collapsed;
+            if (_settingsTabBeforeSearch is int previous && previous >= 0 && previous < tabs.Count)
+                SettingsTabs.SelectedItem = tabs[previous];
+            else if (SettingsTabs.SelectedIndex < 0 && tabs.Count > 0)
+                SettingsTabs.SelectedIndex = 0;
+            _settingsTabBeforeSearch = null;
+            return;
+        }
+
+        _settingsTabBeforeSearch ??= SettingsTabs.SelectedIndex;
+        List<TabItem> matches = tabs.Where(tab =>
+            (tab.Header is string header && header.Contains(query, StringComparison.OrdinalIgnoreCase))
+            || ContainsSearchText(tab.Content, query)).ToList();
+        foreach (TabItem tab in tabs)
+            tab.Visibility = matches.Contains(tab) ? Visibility.Visible : Visibility.Collapsed;
+
+        if (SettingsSearchStatus is not null)
+        {
+            SettingsSearchStatus.Text = matches.Count == 0
+                ? Localizer.Instance.Get("Settings_SearchNoResults")
+                : Localizer.Instance.Format("Settings_SearchResultsFmt", matches.Count);
+            SettingsSearchStatus.Visibility = Visibility.Visible;
+        }
+
+        if (matches.Count == 0)
+        {
+            SettingsTabs.SelectedIndex = -1;
+        }
+        else if (SettingsTabs.SelectedItem is not TabItem selected || !matches.Contains(selected))
+        {
+            SettingsTabs.SelectedItem = matches[0];
+        }
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsSearchBox.Text = "";
+        SettingsSearchBox.Focus();
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        Cancel_Click(sender, e);
+    }
+
+    private static bool ContainsSearchText(object? node, string query)
+    {
+        if (node is null) return false;
+        if (node is string value && value.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (node is TextBlock textBlock && textBlock.Text.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (node is ContentControl content && content.Content is string contentText &&
+            contentText.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (node is not DependencyObject dependencyObject) return false;
+
+        foreach (object child in LogicalTreeHelper.GetChildren(dependencyObject))
+            if (ContainsSearchText(child, query)) return true;
+        return false;
+    }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -380,18 +488,6 @@ public partial class SettingsWindow : Window
         HotkeyWarningText.Text = Localizer.Instance.Get("Settings_HotkeyInvalid");
     }
 
-    private void HotkeyGreenshotPreset_Click(object sender, RoutedEventArgs e)
-    {
-        HotkeyRegionBox.Text = "Ctrl+PrintScreen";
-        HotkeyFullscreenBox.Text = "Alt+Ctrl+Enter";
-        HotkeyWindowBox.Text = "Alt+PrintScreen";
-        HotkeyLastRegionBox.Text = "Shift+PrintScreen";
-        CaptureCursorToggle.IsChecked = true; // Greenshot's CaptureMousepointer=True habit
-        SelectComboByTag(TrayLeftActionBox, "context_menu");
-        SelectComboByTag(TrayDoubleActionBox, "open_last_in_explorer");
-        UpdateHotkeyWarning();
-    }
-
     private void ViewLogs_Click(object sender, RoutedEventArgs e)
     {
         var viewer = new LogViewerWindow();
@@ -422,15 +518,33 @@ public partial class SettingsWindow : Window
         UiLanguage = preference;
         Localizer.Instance.SetLanguagePreference(preference);
         RefreshM12LocalizedLabels();
+        RefreshWindowRulesList();
         UpdatePrintScreenUi();
     }
 
     public void SelectTab(int index)
     {
+        if (SettingsSearchBox is { Text.Length: > 0 }) SettingsSearchBox.Text = "";
         if (index >= 0 && index < SettingsTabs.Items.Count) SettingsTabs.SelectedIndex = index;
     }
 
     private void PrintScreenToggle_Changed(object sender, RoutedEventArgs e) => UpdatePrintScreenUi();
+
+    private void ScreenMode_Checked(object sender, RoutedEventArgs e) => UpdateScreenModeUi();
+
+    private void UpdateScreenModeUi()
+    {
+        if (FixedMonitorBox is null || ScreenModeFixed is null) return;
+        FixedMonitorBox.IsEnabled = ScreenModeFixed.IsChecked == true;
+    }
+
+    private void PostCaptureModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePostCaptureModeUi();
+
+    private void UpdatePostCaptureModeUi()
+    {
+        if (AutoDestPanel is null || PostCaptureModeBox is null) return;
+        AutoDestPanel.IsEnabled = string.Equals(GetComboTag(PostCaptureModeBox), AppSettings.PostModeAuto, StringComparison.OrdinalIgnoreCase);
+    }
 
     private void UpdatePrintScreenUi()
     {
@@ -577,9 +691,20 @@ public partial class SettingsWindow : Window
     private void RefreshWindowRulesList()
     {
         if (WindowRulesList is null) return;
+        int selected = WindowRulesList.SelectedIndex;
         WindowRulesList.Items.Clear();
+        var loc = Localizer.Instance;
         foreach (var rule in _windowRules)
-            WindowRulesList.Items.Add($"{rule.ProcessName}  →  {rule.ModeOverride}");
+        {
+            string mode = PrintSync.Services.Capture.WindowCaptureRules.NormalizeModeOverride(rule.ModeOverride) switch
+            {
+                PrintSync.Services.Capture.WindowCaptureRules.ModeScreen => loc.Get("Settings_RuleModeScreen"),
+                PrintSync.Services.Capture.WindowCaptureRules.ModePrintWindow => "PrintWindow",
+                _ => loc.Get("Rule_ModeFollow")
+            };
+            WindowRulesList.Items.Add($"{rule.ProcessName}   →   {mode}");
+        }
+        if (selected >= 0 && selected < WindowRulesList.Items.Count) WindowRulesList.SelectedIndex = selected;
     }
 
     private void AddWindowRule_Click(object sender, RoutedEventArgs e)
@@ -1032,18 +1157,27 @@ public partial class SettingsWindow : Window
     private void RefreshAutoPostList()
     {
         if (AutoPostList is null) return;
+        int selected = AutoPostList.SelectedIndex;
         AutoPostList.Items.Clear();
         for (int i = 0; i < _autoPostDests.Count; i++)
-            AutoPostList.Items.Add($"{i + 1}. {LabelForAutoPostId(_autoPostDests[i])} ({_autoPostDests[i]})");
+            AutoPostList.Items.Add($"{i + 1}. {LabelForAutoPostId(_autoPostDests[i])}");
+        if (AutoPostList.Items.Count == 0) return;
+        if (selected < 0) selected = 0;
+        AutoPostList.SelectedIndex = Math.Min(selected, AutoPostList.Items.Count - 1);
     }
 
     private void AddAutoDest_Click(object sender, RoutedEventArgs e)
     {
         if (GetComboTag(AutoPostAvailableBox) is not { Length: > 0 } id) return;
         string clean = id.Trim().ToLowerInvariant();
+        bool added = false;
         if (!_autoPostDests.Contains(clean) && _autoPostDests.Count < 16)
+        {
             _autoPostDests.Add(clean);
+            added = true;
+        }
         RefreshAutoPostList();
+        if (added) AutoPostList.SelectedIndex = _autoPostDests.Count - 1;
     }
 
     private void RemoveAutoDest_Click(object sender, RoutedEventArgs e)
@@ -1053,6 +1187,8 @@ public partial class SettingsWindow : Window
         {
             _autoPostDests.RemoveAt(idx);
             RefreshAutoPostList();
+            if (AutoPostList.Items.Count > 0)
+                AutoPostList.SelectedIndex = Math.Min(idx, AutoPostList.Items.Count - 1);
         }
     }
 
@@ -1064,6 +1200,17 @@ public partial class SettingsWindow : Window
             (_autoPostDests[idx - 1], _autoPostDests[idx]) = (_autoPostDests[idx], _autoPostDests[idx - 1]);
             RefreshAutoPostList();
             AutoPostList.SelectedIndex = idx - 1;
+        }
+    }
+
+    private void MoveAutoDestDown_Click(object sender, RoutedEventArgs e)
+    {
+        int idx = AutoPostList.SelectedIndex;
+        if (idx >= 0 && idx < _autoPostDests.Count - 1)
+        {
+            (_autoPostDests[idx + 1], _autoPostDests[idx]) = (_autoPostDests[idx], _autoPostDests[idx + 1]);
+            RefreshAutoPostList();
+            AutoPostList.SelectedIndex = idx + 1;
         }
     }
 
@@ -1089,7 +1236,7 @@ public partial class SettingsWindow : Window
         if (TitleFixRulesList is null) return;
         TitleFixRulesList.Items.Clear();
         foreach (var r in _titleFixRules)
-            TitleFixRulesList.Items.Add($"/{r.Pattern}/  →  \"{r.Replacement}\"");
+            TitleFixRulesList.Items.Add($"{r.Pattern}   →   {(string.IsNullOrEmpty(r.Replacement) ? "—" : r.Replacement)}");
         UpdateTitlePreview();
     }
 

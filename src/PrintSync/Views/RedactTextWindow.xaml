@@ -5,7 +5,7 @@
         Title="{local:Loc Redact_Title}" Width="620" Height="680" MinWidth="620" MinHeight="600"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Bg}">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}">
         <Grid Margin="20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>

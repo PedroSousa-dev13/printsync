@@ -5,7 +5,7 @@
         Title="{local:Loc Collage_Title}" Width="900" Height="620" MinWidth="760" MinHeight="520"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="CanResize"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Bg}">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}">
         <Grid Margin="18">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -101,7 +101,7 @@
                     </WrapPanel>
 
                     <Border Grid.Row="1" Background="{DynamicResource SurfaceDeep}" BorderBrush="{DynamicResource Line}"
-                            BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                            BorderThickness="1" CornerRadius="3" ClipToBounds="True">
                         <Grid>
                             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                                 <Image x:Name="PreviewImage" Stretch="Uniform" Margin="10"/>

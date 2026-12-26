@@ -7,7 +7,7 @@
     <Grid x:Name="Root" ClipToBounds="True">
         <Image x:Name="ScreenImage" Stretch="Fill" IsHitTestVisible="False"/>
         <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,14,0,0" Background="{DynamicResource OverlayScrim}"
-                BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="10,6"
+                BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="3" Padding="10,6"
                 IsHitTestVisible="False">
             <TextBlock x:Name="HintText" Foreground="{DynamicResource Text}" FontSize="12"/>
         </Border>

@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         FontFamily="Segoe UI" Foreground="{DynamicResource Text}">
-    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="16" Padding="32,28">
+    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Padding="32,28">
         <StackPanel>
             <StackPanel Orientation="Horizontal">
                 <Image Source="pack://application:,,,/Assets/PrintSync.png" Width="46" Height="46"/>
@@ -24,7 +24,7 @@
             </StackPanel>
 
             <TextBlock Text="{local:Loc Onb_HotkeysTitle}" Foreground="{DynamicResource Muted}" FontSize="11" FontFamily="Segoe UI Semibold" Margin="0,24,0,10"/>
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="16,12">
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Padding="16,12">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,8">
                         <TextBlock x:Name="RegionHotkeyText" DockPanel.Dock="Right" Text="Ctrl+Shift+S" Foreground="{DynamicResource Accent}" FontFamily="Consolas" FontSize="12.5"/>

@@ -1,10 +1,11 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -197,6 +198,42 @@ public partial class EditorWindow : Window
         };
     }
 
+    private void EditorWindow_SourceInitialized(object? sender, EventArgs e)
+    {
+        // Keep maximized borderless window inside the monitor work area so the bottom action bar stays above the taskbar.
+        WorkAreaMaximizer.Attach(this);
+        try
+        {
+            Forms.Screen screen = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle);
+            Matrix toDip = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+            DrawingRect workAreaPixels = screen.WorkingArea;
+            Point topLeft = toDip.Transform(new Point(workAreaPixels.Left, workAreaPixels.Top));
+            Point bottomRight = toDip.Transform(new Point(workAreaPixels.Right, workAreaPixels.Bottom));
+            double maxWidth = Math.Max(1, bottomRight.X - topLeft.X - 24);
+            double maxHeight = Math.Max(1, bottomRight.Y - topLeft.Y - 32);
+
+            MinWidth = Math.Min(MinWidth, maxWidth);
+            MinHeight = Math.Min(MinHeight, maxHeight);
+            Width = Math.Min(Width, maxWidth);
+            Height = Math.Min(Height, maxHeight);
+
+            if (Owner is Window owner)
+            {
+                Left = Math.Clamp(owner.Left + (owner.ActualWidth - Width) / 2, topLeft.X, bottomRight.X - Width);
+                Top = Math.Clamp(owner.Top + (owner.ActualHeight - Height) / 2, topLeft.Y, bottomRight.Y - Height);
+            }
+            else
+            {
+                Left = Math.Clamp(Left, topLeft.X, bottomRight.X - Width);
+                Top = Math.Clamp(Top, topLeft.Y, bottomRight.Y - Height);
+            }
+        }
+        catch
+        {
+            // Keep the XAML size if current-monitor work-area information is unavailable.
+        }
+    }
+
     private static Brush Freeze(Brush brush)
     {
         brush.Freeze();
@@ -345,8 +382,7 @@ public partial class EditorWindow : Window
         UndoButton.IsEnabled = _doc.CanUndo;
         UndoHistoryButton.IsEnabled = _doc.CanUndo;
         RedoButton.IsEnabled = _doc.CanRedo;
-        SaveStateText.Text = _doc.IsDirty ? "●" : "✓";
-        SaveStateText.ToolTip = _doc.IsDirty ? Localizer.Instance.Get("Editor_UnsavedDotTip") : Localizer.Instance.Get("Editor_SavedCleanTip");
+        Title = Localizer.Instance.Get("Editor_Title") + (_doc.IsDirty ? " ●" : "");
     }
 
     // ----- Persistence: Save (non-closing), Apply (close with PNG), Close -----
@@ -490,6 +526,22 @@ public partial class EditorWindow : Window
 
     public void SetSourceRecordForSave(CaptureRecord? record) => _sourceRecordForSave = record;
 
+    private void MinimizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void ToggleWindowState_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        UpdateWindowStateButton();
+    }
+
+    private void EditorWindow_StateChanged(object? sender, EventArgs e) => UpdateWindowStateButton();
+
+    private void UpdateWindowStateButton()
+    {
+        if (MaximizeWindowButton is null) return;
+        MaximizeWindowButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
+    }
+
     private void Apply_Click(object sender, RoutedEventArgs e) => ApplyAndClose();
 
     private void ApplyAndClose()
@@ -611,7 +663,7 @@ public partial class EditorWindow : Window
             string header = i == 0
                 ? Localizer.Instance.Format("Editor_UndoMenuItemOne", friendly)
                 : Localizer.Instance.Format("Editor_UndoMenuItemMany", friendly, steps);
-            var item = new MenuItem { Header = header, Foreground = FindResource("Text") as Brush };
+            var item = new MenuItem { Header = header };
             item.Click += (_, _) =>
             {
                 if (_doc.UndoSteps(steps) > 0) AfterDocStateChanged();
@@ -1071,9 +1123,7 @@ public partial class EditorWindow : Window
 
     private void UpdateSizeText()
     {
-        string text = $"{_doc.Width} × {_doc.Height} px";
-        SizeText.Text = text;
-        StatusSizeText.Text = text;
+        StatusSizeText.Text = $"{_doc.Width} × {_doc.Height} px";
     }
 
     private void RenderPreview()
@@ -1156,7 +1206,7 @@ public partial class EditorWindow : Window
         foreach (double preset in EditorViewport.ZoomPresets)
         {
             int pct = (int)Math.Round(preset * 100);
-            var item = new MenuItem { Header = $"{pct}%", Foreground = FindResource("Text") as Brush, Tag = preset };
+            var item = new MenuItem { Header = $"{pct}%", Tag = preset };
             item.Click += (_, _) =>
             {
                 _viewport.ZoomTo(preset, null);
@@ -1166,7 +1216,7 @@ public partial class EditorWindow : Window
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        var bestFitItem = new MenuItem { Header = Localizer.Instance.Get("Editor_BestFit"), Foreground = FindResource("Text") as Brush };
+        var bestFitItem = new MenuItem { Header = Localizer.Instance.Get("Editor_BestFit") };
         bestFitItem.Click += (_, _) => ApplyBestFit();
         menu.Items.Add(bestFitItem);
 
@@ -1300,6 +1350,20 @@ public partial class EditorWindow : Window
         }
 
         if (_inlineActive) CommitInlineText();
+
+        // Keep the active drawing tool for consecutive annotations, while allowing
+        // the selected object to be repositioned or resized directly with the mouse.
+        if (_tool != Tool.Select && _selectedIds.Count > 0)
+        {
+            var selectedHit = EditorHitTester.HitTestHandlesOrBody(
+                _doc.Annotations, imagePt, (float)(4.0 / _viewport.Scale), BoundsOf,
+                _selectedIds, (float)(5.0 / _viewport.Scale), (float)(22.0 / _viewport.Scale));
+            if (selectedHit.AnnotationId is { } selectedId && _selectedIds.Contains(selectedId))
+            {
+                HandleSelectMouseDown(e, screen, imagePt);
+                return;
+            }
+        }
 
         if (_tool == Tool.Text)
         {
@@ -1519,7 +1583,20 @@ public partial class EditorWindow : Window
     private void Overlay_MouseMove(object sender, MouseEventArgs e)
     {
         Point screen = e.GetPosition(Overlay);
-        if (!_dragging) return;
+        if (!_dragging)
+        {
+            if (_tool != Tool.Select && _selectedIds.Count > 0)
+            {
+                DrawingPointF hoverImage = ScreenToImage(screen);
+                var hit = EditorHitTester.HitTestHandlesOrBody(
+                    _doc.Annotations, hoverImage, (float)(4.0 / _viewport.Scale), BoundsOf,
+                    _selectedIds, (float)(5.0 / _viewport.Scale), (float)(22.0 / _viewport.Scale));
+                Overlay.Cursor = hit.AnnotationId is { } id && _selectedIds.Contains(id)
+                    ? Cursors.SizeAll
+                    : _tool == Tool.Text ? Cursors.IBeam : Cursors.Cross;
+            }
+            return;
+        }
         DrawingPointF imagePt = ScreenToImage(screen);
 
         switch (_gesture)
@@ -1713,6 +1790,8 @@ public partial class EditorWindow : Window
                     var ann = CreateFromStyle(AnnotationKind.Freehand, (int)Math.Round(pts[0].X), (int)Math.Round(pts[0].Y), 0, 0)
                         .WithPoints(dataPts) with { Kind = AnnotationKind.Freehand };
                     _doc.AddAnnotation(ann);
+                    _selectedIds.Clear();
+                    _selectedIds.Add(ann.Id);
                     AfterDocStateChanged();
                 }
                 break;
@@ -1767,6 +1846,8 @@ public partial class EditorWindow : Window
         };
         if (ann is null) return;
         _doc.AddAnnotation(ann);
+        _selectedIds.Clear();
+        _selectedIds.Add(ann.Id);
         AfterDocStateChanged();
     }
 
@@ -1824,6 +1905,15 @@ public partial class EditorWindow : Window
                 StrokeDashArray = _tool == Tool.Arrow ? new DoubleCollection { 4, 2 } : null
             };
         }
+        else if (_tool == Tool.Ellipse)
+        {
+            shape = new System.Windows.Shapes.Ellipse
+            {
+                Stroke = AccentBrush,
+                StrokeThickness = 2,
+                Fill = Brushes.Transparent
+            };
+        }
         else
         {
             Brush fill = _tool switch
@@ -1862,6 +1952,13 @@ public partial class EditorWindow : Window
             rect.Width = Math.Abs(current.X - _startScreen.X);
             rect.Height = Math.Abs(current.Y - _startScreen.Y);
         }
+        else if (_liveShape is System.Windows.Shapes.Ellipse ellipse)
+        {
+            Canvas.SetLeft(ellipse, Math.Min(_startScreen.X, current.X));
+            Canvas.SetTop(ellipse, Math.Min(_startScreen.Y, current.Y));
+            ellipse.Width = Math.Abs(current.X - _startScreen.X);
+            ellipse.Height = Math.Abs(current.Y - _startScreen.Y);
+        }
     }
 
     private void Overlay_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
@@ -1882,7 +1979,7 @@ public partial class EditorWindow : Window
         var menu = CreateDarkContextMenu();
         void AddItem(string header, Action action, bool enabled = true)
         {
-            var item = new MenuItem { Header = header, IsEnabled = enabled, Foreground = FindResource("Text") as Brush };
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
@@ -1901,15 +1998,14 @@ public partial class EditorWindow : Window
         AddItem(loc.Get("Editor_RotateObjectsCw") + "  (Ctrl+.)", () => RotateSelectedBy(90), hasSelection);
         AddItem(loc.Get("Editor_RotateObjectsCcw") + "  (Ctrl+,)", () => RotateSelectedBy(-90), hasSelection);
         AddItem(loc.Get("Template_SaveSelection"), SaveSelectionAsTemplate, hasSelection);
-        var insertTemplateItem = new MenuItem { Header = loc.Get("Template_Insert"), Foreground = FindResource("Text") as Brush };
+        var insertTemplateItem = new MenuItem { Header = loc.Get("Template_Insert") };
         IReadOnlyList<string> templateFiles = AnnotationTemplateService.ListFiles();
         if (templateFiles.Count == 0)
         {
             insertTemplateItem.Items.Add(new MenuItem
             {
                 Header = loc.Get("Template_NoTemplates"),
-                IsEnabled = false,
-                Foreground = FindResource("Muted") as Brush
+                IsEnabled = false
             });
         }
         else
@@ -1928,8 +2024,7 @@ public partial class EditorWindow : Window
                 var templateItem = new MenuItem
                 {
                     Header = IoPath.GetFileNameWithoutExtension(templatePath),
-                    Icon = iconImage,
-                    Foreground = FindResource("Text") as Brush
+                    Icon = iconImage
                 };
                 string capturedPath = templatePath;
                 templateItem.ToolTip = loc.Get("Template_ItemTooltip");
@@ -1958,14 +2053,13 @@ public partial class EditorWindow : Window
                 insertTemplateItem.Items.Add(new MenuItem
                 {
                     Header = loc.Format("Template_MoreInFolder", templateFiles.Count - maxListedTemplates),
-                    IsEnabled = false,
-                    Foreground = FindResource("Muted") as Brush
+                    IsEnabled = false
                 });
             }
             _ = PopulateTemplateIconsAsync(iconTargets);
         }
         insertTemplateItem.Items.Add(new Separator());
-        var openFolderItem = new MenuItem { Header = loc.Get("Template_OpenFolder"), Foreground = FindResource("Text") as Brush };
+        var openFolderItem = new MenuItem { Header = loc.Get("Template_OpenFolder") };
         openFolderItem.Click += (_, _) => OpenTemplatesFolder();
         insertTemplateItem.Items.Add(openFolderItem);
         menu.Items.Add(insertTemplateItem);
@@ -2082,15 +2176,19 @@ public partial class EditorWindow : Window
         }
     }
 
-    private static ContextMenu CreateDarkContextMenu() => new()
+    private static ContextMenu CreateDarkContextMenu()
     {
-        Background = new SolidColorBrush(Color.FromRgb(0x16, 0x19, 0x22)),
-        Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF1, 0xEC)),
-        BorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x34, 0x42)),
-        BorderThickness = new Thickness(1),
-        FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
-        FontSize = 12
-    };
+        // Theme-aware (name kept for call sites): follows light/dark/system/high-contrast palettes live.
+        var menu = new ContextMenu();
+        menu.SetResourceReference(BackgroundProperty, "Surface");
+        menu.SetResourceReference(ForegroundProperty, "Text");
+        menu.SetResourceReference(BorderBrushProperty, "LineStrong");
+        menu.BorderThickness = new Thickness(1);
+        menu.Padding = new Thickness(4);
+        menu.FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
+        menu.FontSize = 12;
+        return menu;
+    }
 
     // ----- Inline text editing -----
 
@@ -2497,7 +2595,9 @@ public partial class EditorWindow : Window
 
     private void MagnificationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_propSync) return;
+        // XAML can raise ValueChanged while the Slider's Minimum is being applied,
+        // before the adjacent value TextBlock has been created.
+        if (_propSync || MagnificationText is null) return;
         double factor = Math.Clamp(e.NewValue, 1.25, 5.0);
         MagnificationText.Text = $"{factor:0.##}×";
         MutateSelectionAndStyle(a => a with { MagnificationFactor = factor }, s => { s.MagnificationFactor = factor; return s; });
@@ -2803,8 +2903,7 @@ public partial class EditorWindow : Window
             string id = handler.Id;
             var item = new MenuItem
             {
-                Header = $"{DestinationCatalog.ShortGlyphFor(id)}  {DestinationCatalog.LabelFor(id, settings)}",
-                Foreground = FindResource("Text") as Brush
+                Header = $"{DestinationCatalog.ShortGlyphFor(id)}  {DestinationCatalog.LabelFor(id, settings)}"
             };
             item.Click += async (_, _) => await RunDestinationFromEditorAsync(id);
             menu.Items.Add(item);
@@ -2812,15 +2911,14 @@ public partial class EditorWindow : Window
 
         if (available.Count == 0)
         {
-            var empty = new MenuItem { Header = Localizer.Instance.Get("Editor_NoDestinationsAvailable"), IsEnabled = false, Foreground = FindResource("Muted") as Brush };
+            var empty = new MenuItem { Header = Localizer.Instance.Get("Editor_NoDestinationsAvailable"), IsEnabled = false };
             menu.Items.Add(empty);
         }
 
         menu.Items.Add(new Separator());
         var openOnceItem = new MenuItem
         {
-            Header = Localizer.Instance.Get("Editor_OpenInExternalApp"),
-            Foreground = FindResource("Text") as Brush
+            Header = Localizer.Instance.Get("Editor_OpenInExternalApp")
         };
         openOnceItem.Click += async (_, _) =>
         {

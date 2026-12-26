@@ -8,16 +8,16 @@
         WindowStartupLocation="Manual" Focusable="True"
         FontFamily="Segoe UI" Foreground="{DynamicResource Text}"
         Deactivated="Window_Deactivated" PreviewKeyDown="Window_PreviewKeyDown">
-    <Border Background="{DynamicResource OverlayScrimPicker}" BorderBrush="{DynamicResource OverlayBorderMedium}" BorderThickness="1.2" CornerRadius="12" Padding="12">
+    <Border Background="{DynamicResource OverlayScrimPicker}" BorderBrush="{DynamicResource OverlayBorderMedium}" BorderThickness="1.2" CornerRadius="4" Padding="12">
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="5" Opacity="0.5" Color="Black"/>
         </Border.Effect>
         <StackPanel>
-            <Border x:Name="ThumbHost" Background="{DynamicResource ThumbHost}" CornerRadius="8" Padding="8" Cursor="SizeAll"
+            <Border x:Name="ThumbHost" Background="{DynamicResource ThumbHost}" CornerRadius="3" Padding="8" Cursor="SizeAll"
                     ToolTip="{local:Loc Picker_DragHint}"
                     MouseLeftButtonDown="ThumbHost_MouseLeftButtonDown" MouseMove="ThumbHost_MouseMove">
                 <StackPanel Orientation="Horizontal">
-                    <Border Width="84" Height="50" Background="{DynamicResource SurfaceDeep}" CornerRadius="5" ClipToBounds="True">
+                    <Border Width="84" Height="50" Background="{DynamicResource SurfaceDeep}" CornerRadius="3" ClipToBounds="True">
                         <Image x:Name="ThumbImage" Stretch="Uniform"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">

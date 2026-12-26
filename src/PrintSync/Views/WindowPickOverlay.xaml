@@ -22,7 +22,7 @@
         <Border x:Name="SnapBadge" Visibility="Collapsed" IsHitTestVisible="False"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
                 Background="{DynamicResource OverlayScrimStrong}" BorderBrush="{DynamicResource OverlayBorderStrong}" BorderThickness="1"
-                CornerRadius="6" Padding="10,4">
+                CornerRadius="3" Padding="10,4">
             <TextBlock x:Name="SnapText" Foreground="{DynamicResource Text}" FontFamily="Segoe UI Semibold" FontSize="12"
                        TextTrimming="CharacterEllipsis" MaxWidth="520"/>
         </Border>
@@ -30,7 +30,7 @@
         <Border x:Name="TitleBadge" Visibility="Collapsed" IsHitTestVisible="False"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
                 Background="{DynamicResource OverlayScrim}" BorderBrush="{DynamicResource OverlayBorderMedium}" BorderThickness="1"
-                CornerRadius="6" Padding="10,4">
+                CornerRadius="3" Padding="10,4">
             <TextBlock x:Name="TitleText" Foreground="{DynamicResource Text}" FontFamily="Segoe UI Semibold" FontSize="13"
                        TextTrimming="CharacterEllipsis" MaxWidth="520"/>
         </Border>

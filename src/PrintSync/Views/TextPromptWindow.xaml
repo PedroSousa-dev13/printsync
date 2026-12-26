@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         FontFamily="Segoe UI" Foreground="{DynamicResource Text}">
-    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="22,18">
+    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Padding="22,18">
         <StackPanel>
             <TextBlock x:Name="PromptHeading" Text="{local:Loc TextPrompt_Title}" FontFamily="Segoe UI Semibold" FontSize="16"/>
             <TextBlock x:Name="PromptSubtitle" Text="{local:Loc TextPrompt_Subtitle}" Foreground="{DynamicResource Dim}" FontSize="11.5" Margin="0,4,0,0"/>

@@ -6,7 +6,7 @@
         WindowStartupLocation="Manual" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Topmost="True" AllowsTransparency="True" Background="{DynamicResource OverlayTransparent}"
         Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource DangerBright}" BorderThickness="1.5" CornerRadius="12"
+    <Border BorderBrush="{DynamicResource DangerBright}" BorderThickness="1.5" CornerRadius="4"
             Background="{DynamicResource OverlayScrimEditor}" Padding="16">
         <StackPanel>
             <DockPanel MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">

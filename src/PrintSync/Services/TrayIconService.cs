@@ -174,7 +174,7 @@ public sealed class TrayIconService : IDisposable
         CancelWindowThumbnails();
         foreach (Forms.ToolStripItem old in _menu.Items.Cast<Forms.ToolStripItem>().ToList()) old.Dispose();
         _menu.Items.Clear();
-        DarkMenuRenderer.Apply(_menu);
+        DarkMenuRenderer.ReserveChecks(_menu);
 
         var loc = Localizer.Instance;
         AppSettings s = _getSettings();
@@ -235,6 +235,7 @@ public sealed class TrayIconService : IDisposable
 
             if (s.ShowWindowThumbnails)
             {
+                DarkMenuRenderer.ReserveImages(windowMenu.DropDown);
                 var capturedItems = windowItems.ToList();
                 var capturedWindows = windows.Take(30).ToList();
                 var dropDown = windowMenu.DropDown;
@@ -305,12 +306,12 @@ public sealed class TrayIconService : IDisposable
             foreach (CaptureRecipe recipe in trayRecipes)
             {
                 CaptureRecipe captured = recipe;
-                var rItem = new Forms.ToolStripMenuItem(captured.Name);
+                var rItem = new Forms.ToolStripMenuItem(Shorten(captured.Name, 48)) { ToolTipText = captured.Name };
                 rItem.Click += (_, _) => _actions.RunRecipe(captured.Clone());
                 recipesMenu.DropDownItems.Add(rItem);
             }
-            recipesMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
         }
+        recipesMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
         var manageRecipes = new Forms.ToolStripMenuItem(loc.Get("Menu_ManageRecipes"));
         manageRecipes.Click += (_, _) => _actions.ManageRecipes();
         recipesMenu.DropDownItems.Add(manageRecipes);
@@ -331,7 +332,7 @@ public sealed class TrayIconService : IDisposable
         var delayMenu = new Forms.ToolStripMenuItem(loc.Get("Tray_Delay"));
         foreach (int seconds in AppSettings.TrayDelayChoices)
         {
-            var item = new Forms.ToolStripMenuItem(seconds == 0 ? loc.Get("Delay_Off") : loc.Format("Delay_SecondsFull", seconds))
+            var item = new Forms.ToolStripMenuItem(DelayLabel(loc, seconds))
             {
                 Checked = (s.DelayMilliseconds <= 0 || s.DelayMilliseconds % 1000 == 0) && seconds == s.DelaySeconds
             };
@@ -359,10 +360,22 @@ public sealed class TrayIconService : IDisposable
         show.Click += (_, _) => _actions.ShowMain();
         _menu.Items.Add(show);
 
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+
         var exit = new Forms.ToolStripMenuItem(loc.Get("Tray_Exit"));
         exit.Click += (_, _) => _actions.Exit();
         _menu.Items.Add(exit);
+
+        // Submenus only take the theme once their items exist.
+        DarkMenuRenderer.Apply(_menu);
     }
+
+    internal static string DelayLabel(Localizer loc, int seconds) => seconds switch
+    {
+        0 => loc.Get("Delay_Off"),
+        1 => loc.Get("Delay_SecondOne"),
+        _ => loc.Format("Delay_SecondsFull", seconds)
+    };
 
     private void AddPostModeRadio(Forms.ToolStripMenuItem parent, string label, string mode, string current)
     {

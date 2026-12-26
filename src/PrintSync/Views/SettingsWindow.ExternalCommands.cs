@@ -63,7 +63,7 @@ public partial class SettingsWindow
         ExternalCommandsList.Items.Clear();
         foreach (ExternalCommandDefinition cmd in _externalCommands)
         {
-            string label = string.IsNullOrWhiteSpace(cmd.ExecutablePath) ? $"{cmd.Name}  ({cmd.ExecutablePath})" : $"{cmd.Name}  —  {System.IO.Path.GetFileName(cmd.ExecutablePath)}";
+            string label = string.IsNullOrWhiteSpace(cmd.ExecutablePath) ? cmd.Name : $"{cmd.Name}  —  {System.IO.Path.GetFileName(cmd.ExecutablePath)}";
             ExternalCommandsList.Items.Add(new ListBoxItem { Tag = cmd.Id, Content = label });
         }
         if (selectedId is not null)

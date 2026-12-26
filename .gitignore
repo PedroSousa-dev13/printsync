@@ -483,3 +483,8 @@ $RECYCLE.BIN/
 
 # Reference upstream source (GPL-3.0, not vendored)
 /ref/
+
+# Local assistant memory and scratch files
+.workbuddy-ai/
+*.miora
+UI_IMPROVEMENT_PLAN.md

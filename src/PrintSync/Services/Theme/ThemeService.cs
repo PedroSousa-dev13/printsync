@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Drawing = System.Drawing;
-using Forms = System.Windows.Forms;
 
 namespace PrintSync.Services.Theme;
 
@@ -30,15 +29,17 @@ public sealed class ThemePalette
 }
 
 /// <summary>
-/// Runtime theme engine: Dark keeps the exact original PrintSync pixel values; Light is a sober
-/// high-contrast palette. Palette keys are applied to Application.Current.Resources so every
-/// {DynamicResource} consumer updates live without restarting the app.
+/// Runtime theme engine: explicit Dark and Light modes use fixed palettes; System follows
+/// Windows light/dark mode and accent color. High contrast uses Windows system colors.
+/// Palette keys are applied to Application.Current.Resources so every {DynamicResource}
+/// consumer updates live without restarting the app.
 /// </summary>
 public static class ThemeService
 {
     public const string System = "system";
     public const string Dark = "dark";
     public const string Light = "light";
+    public const string HighContrast = "high-contrast";
 
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -64,6 +65,8 @@ public static class ThemeService
         ["WindowButtonHover"] = "#FF1E2430",
         ["HoverSurface"] = "#FF1A1F2B",
         ["HoverBorder"] = "#FF3A4356",
+        ["MenuHighlight"] = "#FF283143",
+        ["MenuHighlightText"] = "#FFF2F1EC",
         ["SelectionBrush"] = "#55E8D8A6",
         ["InputBackground"] = "#FF0E1118",
         ["ComboBoxBackground"] = "#FF141821",
@@ -124,6 +127,8 @@ public static class ThemeService
         ["WindowButtonHover"] = "#FFE5E8EE",
         ["HoverSurface"] = "#FFE5E8EE",
         ["HoverBorder"] = "#FFB8C0CC",
+        ["MenuHighlight"] = "#FFE5E8EE",
+        ["MenuHighlightText"] = "#FF181B20",
         ["SelectionBrush"] = "#55A87520",
         ["InputBackground"] = "#FFFFFFFF",
         ["ComboBoxBackground"] = "#FFFFFFFF",
@@ -187,7 +192,7 @@ public static class ThemeService
         }
     }
 
-    /// <summary>Resolves the concrete theme for a setting; high contrast forces dark for predictable system control colors.</summary>
+    /// <summary>Resolves the light/dark base theme for a preference.</summary>
     public static string ResolveEffectiveTheme(string? uiTheme, int? appsUseLightTheme, bool highContrast)
     {
         string normalized = NormalizeTheme(uiTheme);
@@ -210,7 +215,12 @@ public static class ThemeService
         int? light = appsUseLightTheme ?? ReadAppsUseLightTheme();
         string effective = ResolveEffectiveTheme(uiTheme, light, hc);
         ThemePalette palette = GetPalette(effective);
-        CurrentEffectiveTheme = effective;
+        if (hc)
+            palette = CreateHighContrastPalette(palette);
+        else if (NormalizeTheme(uiTheme) == System)
+            palette = ApplySystemAccent(palette);
+
+        CurrentEffectiveTheme = hc ? HighContrast : effective;
         CurrentPalette = palette;
 
         Application? app = Application.Current;
@@ -218,6 +228,127 @@ public static class ThemeService
 
         ApplyToResources(app.Resources, palette);
     }
+
+    private static ThemePalette ApplySystemAccent(ThemePalette source)
+    {
+        Color accent;
+        try { accent = SystemParameters.WindowGlassColor; }
+        catch { return source; }
+        if (accent.A < 128 || (accent.R == 0 && accent.G == 0 && accent.B == 0)) return source;
+        return WithAccent(source, accent);
+    }
+
+    /// <summary>
+    /// Derives the accent keys from one color. The accent is also used for text, so a color too
+    /// close to the background is shifted just enough to stay readable (4.5:1).
+    /// </summary>
+    internal static ThemePalette WithAccent(ThemePalette source, Color accent)
+    {
+        var colors = source.Colors.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        bool dark = string.Equals(source.GetHex("Bg"), DarkPalette.GetHex("Bg"), StringComparison.OrdinalIgnoreCase);
+        Color background = ParseColor(source.GetHex("Bg") ?? "#FF000000");
+        accent = EnsureReadable(Color.FromRgb(accent.R, accent.G, accent.B), background, dark ? Colors.White : Colors.Black);
+        Color hover = Blend(accent, Colors.White, 0.14);
+        Color pressed = Blend(accent, Colors.Black, 0.18);
+        Color accentSurface = Blend(background, accent, dark ? 0.18 : 0.10);
+
+        colors["Accent"] = ToHex(accent);
+        colors["AccentDeep"] = ToHex(pressed);
+        colors["PrimaryHover"] = ToHex(hover);
+        colors["AccentSurface"] = ToHex(accentSurface);
+        colors["AccentForeground"] = ToHex(ContrastText(accent));
+        colors["SelectionBrush"] = ToHex(Color.FromArgb(0x55, accent.R, accent.G, accent.B));
+        colors["OverlayBorderSubtle"] = ToHex(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
+        colors["OverlayBorderMedium"] = ToHex(Color.FromArgb(0x66, accent.R, accent.G, accent.B));
+        colors["OverlayBorderStrong"] = ToHex(Color.FromArgb(0x99, accent.R, accent.G, accent.B));
+        colors["OverlayFillAccent"] = ToHex(Color.FromArgb(0x22, accent.R, accent.G, accent.B));
+        colors["OverlayFillAccentSoft"] = ToHex(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
+        return new ThemePalette(colors);
+    }
+
+    private static ThemePalette CreateHighContrastPalette(ThemePalette source)
+    {
+        Color window = SystemColors.WindowColor;
+        Color windowText = SystemColors.WindowTextColor;
+        Color menu = SystemColors.MenuColor;
+        Color grayText = SystemColors.GrayTextColor;
+        Color highlight = SystemColors.HighlightColor;
+        Color highlightText = SystemColors.HighlightTextColor;
+        var colors = source.Colors.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+
+        foreach (string key in new[] { "Bg", "Sidebar", "InputBackground", "SurfaceDeep", "SurfaceEditor", "SurfaceToolbar", "PanelBackground", "ThumbHost" })
+            colors[key] = ToHex(window);
+        colors["Surface"] = ToHex(menu);
+        colors["SurfaceAlt"] = ToHex(window);
+        colors["ComboBoxBackground"] = ToHex(window);
+        colors["Text"] = ToHex(windowText);
+        colors["Muted"] = ToHex(windowText);
+        colors["Dim"] = ToHex(grayText);
+        colors["FooterDim"] = ToHex(grayText);
+        colors["Line"] = ToHex(grayText);
+        colors["LineStrong"] = ToHex(windowText);
+        colors["Accent"] = ToHex(highlight);
+        colors["AccentDeep"] = ToHex(highlight);
+        colors["AccentSurface"] = ToHex(window);
+        colors["AccentForeground"] = ToHex(highlightText);
+        colors["PrimaryHover"] = ToHex(highlight);
+        colors["WindowButtonHover"] = ToHex(window);
+        colors["HoverSurface"] = ToHex(window);
+        colors["HoverBorder"] = ToHex(highlight);
+        colors["MenuHighlight"] = ToHex(highlight);
+        colors["MenuHighlightText"] = ToHex(highlightText);
+        colors["SelectionBrush"] = ToHex(highlight);
+        colors["Danger"] = ToHex(windowText);
+        colors["DangerBright"] = ToHex(windowText);
+        colors["ErrorBright"] = ToHex(windowText);
+        colors["OverlayBorderSubtle"] = ToHex(Color.FromArgb(0x55, highlight.R, highlight.G, highlight.B));
+        colors["OverlayBorderMedium"] = ToHex(Color.FromArgb(0x99, highlight.R, highlight.G, highlight.B));
+        colors["OverlayBorderStrong"] = ToHex(highlight);
+        colors["OverlayFillAccent"] = ToHex(Color.FromArgb(0x22, highlight.R, highlight.G, highlight.B));
+        colors["OverlayFillAccentSoft"] = ToHex(Color.FromArgb(0x33, highlight.R, highlight.G, highlight.B));
+        return new ThemePalette(colors);
+    }
+
+    private static Color Blend(Color baseColor, Color overlay, double amount) => Color.FromRgb(
+        BlendChannel(baseColor.R, overlay.R, amount),
+        BlendChannel(baseColor.G, overlay.G, amount),
+        BlendChannel(baseColor.B, overlay.B, amount));
+
+    private static byte BlendChannel(byte baseValue, byte overlayValue, double amount) =>
+        (byte)Math.Clamp(Math.Round(baseValue + (overlayValue - baseValue) * amount), 0, 255);
+
+    private static Color EnsureReadable(Color color, Color background, Color toward)
+    {
+        for (int step = 0; step < 20; step++)
+        {
+            Color candidate = Blend(color, toward, step * 0.05);
+            if (ContrastRatio(candidate, background) >= 4.5) return candidate;
+        }
+        return toward;
+    }
+
+    private static Color ContrastText(Color background) =>
+        ContrastRatio(Colors.Black, background) >= ContrastRatio(Colors.White, background) ? Colors.Black : Colors.White;
+
+    /// <summary>WCAG contrast ratio between two opaque colors (1 to 21).</summary>
+    internal static double ContrastRatio(Color a, Color b)
+    {
+        double first = RelativeLuminance(a), second = RelativeLuminance(b);
+        return (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
+    }
+
+    private static double RelativeLuminance(Color color)
+    {
+        static double Channel(byte value)
+        {
+            double c = value / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(color.R) + 0.7152 * Channel(color.G) + 0.0722 * Channel(color.B);
+    }
+
+    private static string ToHex(Color color) =>
+        $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 
     /// <summary>
     /// Applies a palette to a resource dictionary. Brushes declared in App.xaml are frozen by
@@ -261,34 +392,9 @@ public static class ThemeService
             byte.Parse(body[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
     }
 
-    /// <summary>Applies the current palette to a WinForms context menu (tray and in-app menus).</summary>
-    public static void ApplyToMenu(Forms.ContextMenuStrip menu)
-    {
-        menu.Renderer = new Forms.ToolStripProfessionalRenderer(new PaletteColorTable(CurrentPalette))
-        {
-            RoundedEdges = false
-        };
-        menu.BackColor = CurrentPalette.GetDrawingColor("Surface");
-        menu.ForeColor = CurrentPalette.GetDrawingColor("Text");
-    }
-
     private static bool SafeHighContrast()
     {
         try { return SystemParameters.HighContrast; }
         catch { return false; }
-    }
-
-    private sealed class PaletteColorTable(ThemePalette palette) : Forms.ProfessionalColorTable
-    {
-        public override Drawing.Color ToolStripDropDownBackground => palette.GetDrawingColor("Surface");
-        public override Drawing.Color ImageMarginGradientBegin => palette.GetDrawingColor("Surface");
-        public override Drawing.Color ImageMarginGradientMiddle => palette.GetDrawingColor("Surface");
-        public override Drawing.Color ImageMarginGradientEnd => palette.GetDrawingColor("Surface");
-        public override Drawing.Color MenuItemSelected => palette.GetDrawingColor("HoverSurface");
-        public override Drawing.Color MenuItemSelectedGradientBegin => palette.GetDrawingColor("HoverSurface");
-        public override Drawing.Color MenuItemSelectedGradientEnd => palette.GetDrawingColor("HoverSurface");
-        public override Drawing.Color MenuItemBorder => palette.GetDrawingColor("Accent");
-        public override Drawing.Color MenuBorder => palette.GetDrawingColor("Line");
-        public override Drawing.Color ToolStripBorder => palette.GetDrawingColor("Line");
     }
 }

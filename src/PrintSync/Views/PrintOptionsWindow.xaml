@@ -6,7 +6,7 @@
         Title="{local:Loc Print_Title}" Width="560" Height="650" MinWidth="520" MinHeight="600"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Bg}" Padding="22">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}" Padding="22">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>

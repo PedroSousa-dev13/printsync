@@ -5,7 +5,7 @@
         Title="{local:Loc Error_Title}" Icon="pack://application:,,,/Assets/PrintSync.png" Height="520" Width="760"
         WindowStartupLocation="CenterScreen" WindowStyle="None"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="22,18" MouseLeftButtonDown="Root_MouseLeftButtonDown">
+    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Padding="22,18" MouseLeftButtonDown="Root_MouseLeftButtonDown">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
