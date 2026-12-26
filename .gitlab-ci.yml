@@ -27,9 +27,9 @@ test:
   stage: test
   before_script: *dotnet10_before
   script:
-    - dotnet restore PrintSync.slnx -r win-x64
-    - dotnet build PrintSync.slnx -c Release --no-restore -r win-x64
-    - dotnet test PrintSync.slnx -c Release --no-build -r win-x64 --filter "FullyQualifiedName!~M21Mp4WriterTests"
+    - dotnet restore PrintSync.slnx -p:Configuration=Release
+    - dotnet build PrintSync.slnx -c Release --no-restore
+    - dotnet test PrintSync.slnx -c Release --no-restore --filter "FullyQualifiedName!~M21Mp4WriterTests"
 
 publish:win-x64:
   stage: publish

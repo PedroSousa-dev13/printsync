@@ -15,11 +15,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Restore
-        run: dotnet restore PrintSync.slnx -r win-x64
+        run: dotnet restore PrintSync.slnx -p:Configuration=Release
       - name: Build
-        run: dotnet build PrintSync.slnx -c Release --no-restore -r win-x64 --nologo
+        run: dotnet build PrintSync.slnx -c Release --no-restore --nologo
       - name: Test
-        run: dotnet test PrintSync.slnx -c Release --no-build -r win-x64 --nologo --filter "FullyQualifiedName!~M21Mp4WriterTests"
+        run: dotnet test PrintSync.slnx -c Release --no-restore --nologo --filter "FullyQualifiedName!~M21Mp4WriterTests"
       - name: Publish (self-contained single-file)
         run: dotnet publish src/PrintSync/PrintSync.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64 --nologo
       - name: Upload portable build
