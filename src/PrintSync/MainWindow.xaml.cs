@@ -80,6 +80,7 @@ public partial class MainWindow : Window
     private long? _currentRecordId;
     private string _currentQrText = "";
     private bool _printScreenHotkeyRegistered;
+    private PrintScreenKeyHook? _printScreenKeyHook;
     private bool _ocrBusy;
     private bool _uploadBusy;
     private bool _busy;
@@ -330,6 +331,7 @@ public partial class MainWindow : Window
         _history.Trim();
         LoadRecent();
         ApplyHotkeys();
+        EnsurePrintScreenStateApplied();
         UpdateDelayUi();
         UpdateUploadButton();
         UpdatePrintButton();
@@ -431,12 +433,8 @@ public partial class MainWindow : Window
     private void UnregisterHotkeys()
     {
         _hotkeyManager?.UnregisterAll();
+        StopPrintScreenCapture();
         if (_hwnd == IntPtr.Zero) return;
-        if (_printScreenHotkeyRegistered)
-        {
-            UnregisterHotKey(_hwnd, HotkeyPrintScreenId);
-            _printScreenHotkeyRegistered = false;
-        }
         _source?.RemoveHook(WndProc);
         _hwnd = IntPtr.Zero;
     }
@@ -461,16 +459,13 @@ public partial class MainWindow : Window
     /// Windows' Snipping Tool shortcut and registers Print Screen as a global hotkey; disabling
     /// unregisters the hotkey and restores the original Windows setting saved earlier.
     /// </summary>
+    private bool IsPrintScreenCaptureActive => (_printScreenKeyHook is { IsActive: true }) || _printScreenHotkeyRegistered;
+
     private bool ApplyPrintScreenSetting(bool userInitiated)
     {
         if (!_settings.UsePrintScreenKey)
         {
-            if (_printScreenHotkeyRegistered && _hwnd != IntPtr.Zero)
-            {
-                UnregisterHotKey(_hwnd, HotkeyPrintScreenId);
-                _printScreenHotkeyRegistered = false;
-            }
-
+            StopPrintScreenCapture();
             if (_settings.PrintScreenBackupPending && !_printScreen.Disable(_settings))
             {
                 SaveSettings();
@@ -478,6 +473,20 @@ public partial class MainWindow : Window
                 return false;
             }
 
+            SaveSettings();
+            AppLog.Info("Print Screen takeover disabled");
+            return true;
+        }
+
+        if (IsPrintScreenCaptureActive)
+        {
+            // Already active (idempotent save); still ensure Windows' Snipping Tool setting stays paused.
+            if (!_printScreen.Enable(_settings))
+            {
+                SaveSettings();
+                ReportPrintScreenProblem(userInitiated, Loc.Get("Error_ChangePrintScreen"));
+                return false;
+            }
             SaveSettings();
             return true;
         }
@@ -491,12 +500,31 @@ public partial class MainWindow : Window
             return false;
         }
 
+        // Preferred path: low-level keyboard hook swallows plain PrtSc before Windows 11 shell /
+        // Snipping Tool can open its overlay. Modifier chords pass through (e.g. Greenshot Ctrl+PrtSc).
+        var hook = new PrintScreenKeyHook(Dispatcher, () =>
+        {
+            if (!_exiting) _ = RunPrintScreenActionAsync();
+        });
+        if (hook.Start())
+        {
+            _printScreenKeyHook = hook;
+            AppLog.Info("Print Screen takeover active via keyboard hook");
+        }
+        else
+        {
+            hook.Dispose();
+            AppLog.Warn("Keyboard hook unavailable; falling back to RegisterHotKey for Print Screen");
+        }
+
+        // Fallback or legacy registration (hook swallows the key so WM_HOTKEY won't double-fire).
         if (!_printScreenHotkeyRegistered && _hwnd != IntPtr.Zero)
             _printScreenHotkeyRegistered = RegisterHotKey(_hwnd, HotkeyPrintScreenId, ModNoRepeat, VkSnapshot);
 
-        if (!_printScreenHotkeyRegistered)
+        if (!IsPrintScreenCaptureActive)
         {
-            // Another app owns the key: undo the registry change and roll the toggle back.
+            // Neither hook nor RegisterHotKey worked: undo registry change and roll toggle back.
+            StopPrintScreenCapture();
             _settings.UsePrintScreenKey = false;
             _printScreen.Disable(_settings);
             SaveSettings();
@@ -506,6 +534,22 @@ public partial class MainWindow : Window
 
         SaveSettings();
         return true;
+    }
+
+    private void StopPrintScreenCapture()
+    {
+        _printScreenKeyHook?.Dispose();
+        _printScreenKeyHook = null;
+        if (_printScreenHotkeyRegistered && _hwnd != IntPtr.Zero)
+            UnregisterHotKey(_hwnd, HotkeyPrintScreenId);
+        _printScreenHotkeyRegistered = false;
+    }
+
+    private void EnsurePrintScreenStateApplied()
+    {
+        bool shouldBeActive = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
+        if (shouldBeActive != IsPrintScreenCaptureActive)
+            ApplyPrintScreenSetting(userInitiated: false);
     }
 
     private void ReportPrintScreenProblem(bool userInitiated, string message)
@@ -839,7 +883,7 @@ public partial class MainWindow : Window
     private void OpenSettings(int tabIndex = 0)
     {
         if (!EnsureSettingsAllowed()) return;
-        bool printScreenBefore = _settings.UsePrintScreenKey || _settings.PrintScreenBackupPending;
+        bool printScreenBefore = _settings.UsePrintScreenKey;
         var dialog = new SettingsWindow(_settings);
         dialog.RequestOcrBackfill = () =>
         {
@@ -876,7 +920,8 @@ public partial class MainWindow : Window
             dialog.ApplyTo(_settings);
             Loc.SetLanguagePreference(_settings.Language);
 
-            bool printScreenChanged = printScreenBefore || _settings.UsePrintScreenKey;
+            bool printScreenChanged = printScreenBefore != _settings.UsePrintScreenKey
+                                      || (_settings.UsePrintScreenKey && !IsPrintScreenCaptureActive);
             if (printScreenChanged)
             {
                 if (ApplyPrintScreenSetting(userInitiated: true))

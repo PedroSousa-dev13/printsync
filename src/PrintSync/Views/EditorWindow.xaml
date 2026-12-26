@@ -46,6 +46,54 @@
             </Setter>
         </Style>
 
+        <Style x:Key="ToolButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,1,0"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Padding" Value="5,3"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="{DynamicResource SurfaceAlt}"/>
+                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Line}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSurface}"/>
+                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ToolButtonIcon" TargetType="Path">
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Height" Value="12"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Stroke" Value="{Binding Path=Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Setter Property="StrokeThickness" Value="1.8"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="Margin" Value="0,0,3,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
         <Style x:Key="ToolIcon" TargetType="Path">
             <Setter Property="Width" Value="12"/>
             <Setter Property="Height" Value="12"/>
@@ -388,14 +436,11 @@
                                 <TextBlock Text="{local:Loc Editor_Tool_Blackout}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <Button x:Name="RedactTextButton" Style="{StaticResource ToolActionButton}" Click="RedactText_Click"
-                                FontSize="11" MinHeight="26" Padding="5,3" Margin="0,0,1,0" VerticalAlignment="Center"
+                        <Button x:Name="RedactTextButton" Style="{StaticResource ToolButton}" Click="RedactText_Click"
+                                VerticalAlignment="Center"
                                 ToolTip="{local:Loc Editor_RedactTextTooltip}" AutomationProperties.Name="{local:Loc Editor_RedactText}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="M3.5 16.5L13 7 M11.5 5.5L14.5 8.5 M14 3V5.5 M20.5 9H18 M18.5 2.5L20 4 M20 2.5L18.5 4"
-                                      Width="12" Height="12" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"
-                                      Stroke="{Binding Path=Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                      StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                <Path Style="{StaticResource ToolButtonIcon}" Data="M3.5 16.5L13 7 M11.5 5.5L14.5 8.5 M14 3V5.5 M20.5 9H18 M18.5 2.5L20 4 M20 2.5L18.5 4"/>
                                 <TextBlock Text="{local:Loc Editor_RedactText}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>

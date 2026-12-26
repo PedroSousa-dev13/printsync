@@ -19,11 +19,18 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Downloads & installation
 
-- **Installer (`PrintSync-1.14.0-Setup.exe`)** or **Portable ZIP (`PrintSync-1.14.0-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
+- **Installer (`PrintSync-1.14.1-Setup.exe`)** or **Portable ZIP (`PrintSync-1.14.1-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
 
 ## Status
 
-All planned milestones are implemented in code — **current release: `v1.14.0`**.
+All planned milestones are implemented in code — **current release: `v1.14.1`**.
+
+### What's new in v1.14.1
+
+- **Installer language carries over to the app:** the language picked in the setup wizard (English / Português) is stored under `HKCU\Software\PrintSync\InstallerLanguage` and applied on first launch; a fresh profile or the "System" preference now starts in the installer's language, while an explicit choice made inside PrintSync is never overridden by a reinstall.
+- **"System" language really follows Windows:** the system preference is resolved from the Windows user UI language (`GetUserDefaultUILanguage`) instead of the app's own (mutated) thread culture, so switching to English and back to "System" on a Portuguese Windows returns to Portuguese.
+- **Print Screen takeover works on Windows 11 24H2/26H2:** a low-level keyboard hook (`WH_KEYBOARD_LL`) swallows a plain PrtSc press before Explorer/Snipping Tool can open their overlay; `Ctrl+PrtSc` / `Alt+PrtSc` chords still pass through to Greenshot and other tools, key auto-repeat is ignored, the hook is disposed with the window and `RegisterHotKey` stays as a fallback. `RegisterHotKey` alone could succeed without ever receiving the key on these builds.
+- **Editor:** the *Redação automática…* button now uses the same chip style as the other tools on the ribbon (transparent at rest, hover highlight), matching Desfocar/Pixelar/Ocultar.
 
 ### What's new in v1.14.0
 

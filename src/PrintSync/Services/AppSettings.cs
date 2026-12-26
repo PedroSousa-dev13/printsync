@@ -528,7 +528,11 @@ public sealed class AppSettings
 
     public static AppSettings Load(string? path = null)
     {
-        string settingsFile = string.IsNullOrWhiteSpace(path) ? SettingsPath : path;
+        bool isDefaultPath = string.IsNullOrWhiteSpace(path);
+        string settingsFile = isDefaultPath ? SettingsPath : path!;
+        bool settingsFileExisted = File.Exists(settingsFile);
+        // Never consult machine-wide installer registry from isolated/test data directories.
+        bool allowInstallerRegistry = isDefaultPath && DataDirectoryOverride is null;
         try
         {
             if (File.Exists(settingsFile))
@@ -640,6 +644,7 @@ public sealed class AppSettings
                     loaded.OptimizePngCommand ??= "";
                     loaded.OptimizePngCommandArguments = string.IsNullOrWhiteSpace(loaded.OptimizePngCommandArguments)
                         ? "{0}" : loaded.OptimizePngCommandArguments;
+                    ApplyInstallerLanguage(loaded, settingsFileExisted, allowInstallerRegistry);
                     return loaded;
                 }
             }
@@ -648,7 +653,59 @@ public sealed class AppSettings
         {
             // Corrupt settings fall back to defaults.
         }
-        return new AppSettings();
+        var fresh = new AppSettings();
+        ApplyInstallerLanguage(fresh, fileExisted: false, allowRegistry: allowInstallerRegistry);
+        return fresh;
+    }
+
+    /// <summary>
+    /// Maps Inno Setup's internal {language} name to a PrintSync UI language preference.
+    /// </summary>
+    public static string? MapInstallerLanguage(string? installerLanguage) =>
+        installerLanguage?.Trim().ToLowerInvariant() switch
+        {
+            "portuguese" or "portugues" or "pt" or "pt-pt" or "pt-br" => Localization.Localizer.Portuguese,
+            "english" or "en" or "en-us" or "en-gb" => Localization.Localizer.English,
+            _ => null
+        };
+
+    /// <summary>
+    /// Installer language applies on a fresh profile or while the app language is still "system";
+    /// an explicit user language choice in settings.json is never overridden by a reinstall.
+    /// </summary>
+    public static string ResolveInitialLanguagePreference(string? currentLanguage, bool fileExisted, string? installerLanguage)
+    {
+        string normalized = Localization.Localizer.NormalizePreference(currentLanguage);
+        if (fileExisted && normalized != Localization.Localizer.SystemPreference)
+            return normalized;
+        return MapInstallerLanguage(installerLanguage) ?? normalized;
+    }
+
+    private static void ApplyInstallerLanguage(AppSettings target, bool fileExisted, bool allowRegistry)
+    {
+        if (fileExisted && target.Language != Localization.Localizer.SystemPreference) return;
+        string next = ResolveInitialLanguagePreference(
+            target.Language, fileExisted, allowRegistry ? ReadInstallerLanguageFromRegistry() : null);
+        if (string.Equals(target.Language, next, StringComparison.Ordinal)) return;
+        target.Language = next;
+        if (allowRegistry)
+        {
+            try { target.Save(); }
+            catch { /* Persisted on the next regular settings save. */ }
+        }
+    }
+
+    private static string? ReadInstallerLanguageFromRegistry()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\PrintSync", writable: false);
+            return key?.GetValue("InstallerLanguage") as string;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string NormalizeEditorEffectColor(string? color)

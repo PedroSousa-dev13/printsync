@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Markup;
@@ -29,7 +30,7 @@ public sealed class Localizer : INotifyPropertyChanged
     private Localizer()
     {
         _strings = EnglishStrings;
-        ApplyCulture(CurrentLanguage);
+        SetLanguagePreference(SystemPreference);
     }
 
     public string this[string key] => Get(key);
@@ -41,13 +42,42 @@ public sealed class Localizer : INotifyPropertyChanged
         _ => SystemPreference
     };
 
-    public static string ResolveLanguage(string? preference)
+    public static string ResolveLanguage(string? preference) =>
+        ResolveLanguage(preference, OsUiTwoLetterIso.Value);
+
+    /// <summary>
+    /// Testable overload: resolves "system" from the OS UI language two-letter code. Never uses
+    /// CultureInfo.CurrentUICulture here because ApplyCulture mutates it when switching languages.
+    /// </summary>
+    public static string ResolveLanguage(string? preference, string? osUiTwoLetterIso)
     {
         string normalized = NormalizePreference(preference);
         if (normalized != SystemPreference) return normalized;
-        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("pt", StringComparison.OrdinalIgnoreCase)
+        return (osUiTwoLetterIso ?? "").Equals("pt", StringComparison.OrdinalIgnoreCase)
             ? Portuguese
             : English;
+    }
+
+    private static readonly Lazy<string> OsUiTwoLetterIso = new(ReadOsUiTwoLetterIso);
+
+    [DllImport("kernel32.dll")]
+    private static extern ushort GetUserDefaultUILanguage();
+
+    private static string ReadOsUiTwoLetterIso()
+    {
+        try
+        {
+            ushort langId = GetUserDefaultUILanguage();
+            int primaryLangId = langId & 0x3FF; // PRIMARYLANGID
+            if (primaryLangId != 0)
+                return new CultureInfo(primaryLangId).TwoLetterISOLanguageName;
+        }
+        catch
+        {
+            // Fall back to installed UI culture below.
+        }
+        try { return CultureInfo.InstalledUICulture.TwoLetterISOLanguageName; }
+        catch { return "en"; }
     }
 
     public void SetLanguagePreference(string? preference)

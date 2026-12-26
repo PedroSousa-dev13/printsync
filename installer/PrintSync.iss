@@ -5,7 +5,7 @@
 
 #define MyAppName "PrintSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.14.0"
+  #define MyAppVersion "1.14.1"
 #endif
 #define MyAppPublisher "PrintSync"
 #define MyAppExeName "PrintSync.exe"
@@ -57,6 +57,9 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--minimized"; Tasks: startup; IconFilename: "{app}\{#MyAppExeName}"
 
 [Registry]
+; Persist the wizard language ("english" or "portuguese") so first-run UI matches the installer.
+Root: HKCU; Subkey: "Software\PrintSync"; ValueType: string; ValueName: "InstallerLanguage"; ValueData: "{language}"; Flags: uninsdeletevalue
+
 ; Register an "Open with PrintSync" action for PNG/JPG/WebP images.
 Root: HKCU; Subkey: "Software\Classes\PrintSync.Image\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "PrintSync.Image"; ValueData: ""; Flags: uninsdeletevalue

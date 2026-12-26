@@ -439,7 +439,10 @@ public sealed class M18McpTests
         {
             JsonNode result = await tools.CallAsync(tool, Args("{}"));
             Assert.True(IsError(result), tool);
-            Assert.Contains("disabled", TextOf(result), StringComparison.OrdinalIgnoreCase);
+            // The refusal is localized: match the active language's Mcp_DisabledMessage instead of a
+            // hard-coded English word (the test machine may run in Portuguese).
+            Assert.Contains(PrintSync.Services.Localization.Localizer.Instance.Get("Mcp_DisabledMessage"),
+                TextOf(result), StringComparison.Ordinal);
         }
     }
 
