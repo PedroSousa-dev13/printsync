@@ -885,6 +885,7 @@ public partial class MainWindow : Window
         if (!EnsureSettingsAllowed()) return;
         bool printScreenBefore = _settings.UsePrintScreenKey;
         var dialog = new SettingsWindow(_settings);
+        dialog.ShowUploadsHistory = anchor => ShowUploadsMenu(anchor, dialog);
         dialog.RequestOcrBackfill = () =>
         {
             if (!_settings.AutoOcrIndexing) return 0;
@@ -2456,10 +2457,10 @@ public partial class MainWindow : Window
             ShowSilentToast(Loc.Get("Status_NoLastCaptureToOpen"));
     }
 
-    private void Uploads_Click(object sender, RoutedEventArgs e) =>
-        DarkMenuRenderer.ShowBelow(BuildUploadsMenu(), UploadsButton);
+    internal void ShowUploadsMenu(FrameworkElement anchor, Window owner) =>
+        DarkMenuRenderer.ShowBelow(BuildUploadsMenu(owner), anchor);
 
-    private Forms.ContextMenuStrip BuildUploadsMenu()
+    private Forms.ContextMenuStrip BuildUploadsMenu(Window owner)
     {
         var menu = new Forms.ContextMenuStrip();
 
@@ -2518,7 +2519,7 @@ public partial class MainWindow : Window
                     var delete = new Forms.ToolStripMenuItem(Loc.Get("Uploads_DeleteImgur"));
                     delete.Click += async (_, _) =>
                     {
-                        if (MessageBox.Show(this, Loc.Format("Uploads_DeleteImgurConfirm", url),
+                        if (MessageBox.Show(owner, Loc.Format("Uploads_DeleteImgurConfirm", url),
                                 Loc.Get("Uploads_Title"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                         try
                         {
@@ -2529,7 +2530,7 @@ public partial class MainWindow : Window
                         }
                         catch (Exception ex)
                         {
-                            MessageBox.Show(this, Loc.Format("Uploads_DeleteFailed", ex.Message), "PrintSync",
+                            MessageBox.Show(owner, Loc.Format("Uploads_DeleteFailed", ex.Message), "PrintSync",
                                 MessageBoxButton.OK, MessageBoxImage.Warning);
                         }
                     };
@@ -2545,7 +2546,7 @@ public partial class MainWindow : Window
             var clear = new Forms.ToolStripMenuItem(Loc.Get("Uploads_ClearLocal"));
             clear.Click += (_, _) =>
             {
-                if (MessageBox.Show(this, Loc.Get("Uploads_ClearLocalConfirm"), Loc.Get("Uploads_Title"),
+                if (MessageBox.Show(owner, Loc.Get("Uploads_ClearLocalConfirm"), Loc.Get("Uploads_Title"),
                         MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 _history.ClearUploads();
                 StatusText.Text = Loc.Get("Uploads_RemovedLocal");

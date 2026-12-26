@@ -64,6 +64,9 @@ public partial class SettingsWindow : Window
     /// <summary>Optional callback wired by MainWindow: queues OCR for Library captures without text and returns how many were queued.</summary>
     public Func<int>? RequestOcrBackfill { get; set; }
 
+    /// <summary>Shows the recent-upload-links menu anchored at a control (wired by the main window).</summary>
+    public Action<FrameworkElement>? ShowUploadsHistory { get; set; }
+
     /// <summary>Set when the user asks to open the full Recipes manager from the Recipes tab.</summary>
     public bool OpenRecipesManagerRequested { get; private set; }
 
@@ -494,6 +497,9 @@ public partial class SettingsWindow : Window
         if (IsVisible) viewer.Owner = this;
         viewer.Show();
     }
+
+    private void UploadsHistory_Click(object sender, RoutedEventArgs e) =>
+        ShowUploadsHistory?.Invoke(UploadsHistoryButton);
 
     private void CopyDiagnostics_Click(object sender, RoutedEventArgs e)
     {

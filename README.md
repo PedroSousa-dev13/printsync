@@ -19,11 +19,16 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Downloads & installation
 
-- **Installer (`PrintSync-1.14.1-Setup.exe`)** or **Portable ZIP (`PrintSync-1.14.1-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
+- **Installer (`PrintSync-1.14.2-Setup.exe`)** or **Portable ZIP (`PrintSync-1.14.2-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
 
 ## Status
 
-All planned milestones are implemented in code — **current release: `v1.14.1`**.
+All planned milestones are implemented in code — **current release: `v1.14.2`**.
+
+### What's new in v1.14.2
+
+- **Recent upload links moved out of the sidebar:** the large **Uploads** button on the main window is gone; the same menu (last 20 upload links — copy link / copy direct link, open in browser, delete from Imgur, remove/clear local history) now lives in **Settings → Save & upload → Online upload → "Recent upload links…"**. It was rarely used for the space it took; the recent-captures list keeps that room.
+- Confirmation dialogs opened from the upload-links menu now use the Settings window as their owner instead of the main window behind it.
 
 ### What's new in v1.14.1
 

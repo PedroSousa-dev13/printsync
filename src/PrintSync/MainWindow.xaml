@@ -89,7 +89,6 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <StackPanel Orientation="Horizontal">
@@ -142,10 +141,6 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-
-                <Button Grid.Row="3" x:Name="UploadsButton" Style="{StaticResource GhostAction}" Padding="12,8" FontSize="12"
-                        HorizontalAlignment="Stretch" Margin="2,10,4,0" MinHeight="34"
-                        Content="{local:Loc Uploads_Title}" Click="Uploads_Click" ToolTip="{local:Loc Uploads_ToolTip}"/>
             </Grid>
         </Border>
 
