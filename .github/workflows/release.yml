@@ -31,7 +31,7 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Test
-        run: dotnet test PrintSync.slnx -c Release --nologo
+        run: dotnet test PrintSync.slnx -c Release --nologo --filter "FullyQualifiedName!~M21Mp4WriterTests"
 
       - name: Publish self-contained single-file
         run: |

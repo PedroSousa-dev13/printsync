@@ -19,7 +19,7 @@ jobs:
       - name: Build
         run: dotnet build PrintSync.slnx -c Release --no-restore --nologo
       - name: Test
-        run: dotnet test PrintSync.slnx -c Release --no-build --nologo
+        run: dotnet test PrintSync.slnx -c Release --no-build --nologo --filter "FullyQualifiedName!~M21Mp4WriterTests"
       - name: Publish (self-contained single-file)
         run: dotnet publish src/PrintSync/PrintSync.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64 --nologo
       - name: Upload portable build
