@@ -60,6 +60,58 @@ public sealed class M17TextModeTests
     }
 
     [Fact]
+    public void GroupLines_JoinsWordBlocksIntoOnePhraseBoxPerRow()
+    {
+        var blocks = new List<OcrBlock>
+        {
+            B("resultados", 170, 10, 150, 30),
+            B("Ainda", 10, 10, 80, 30),
+            B("sem", 100, 12, 60, 28),
+            B("provider", 130, 60, 80, 20),
+            B("escolhe", 20, 60, 70, 20),
+            B("um", 95, 60, 30, 20)
+        };
+
+        List<OcrLine> lines = TextModeSelector.GroupLines(blocks);
+
+        Assert.Equal(2, lines.Count);
+        Assert.Equal("Ainda sem resultados", lines[0].Text);
+        Assert.Equal(10, lines[0].X);
+        Assert.Equal(10, lines[0].Y);
+        Assert.Equal(310, lines[0].Width);
+        Assert.Equal(30, lines[0].Height);
+        Assert.Equal("escolhe um provider", lines[1].Text);
+        Assert.Equal(
+            "Ainda sem resultados" + Environment.NewLine + "escolhe um provider",
+            TextModeSelector.BuildText(blocks));
+    }
+
+    [Fact]
+    public void FindLineAt_AndSelectLinesByRectangle_UseGroupedLineBoxes()
+    {
+        var blocks = new List<OcrBlock>
+        {
+            B("Ainda", 10, 10, 80, 30),
+            B("sem", 100, 12, 60, 28),
+            B("resultados", 170, 10, 150, 30),
+            B("escolhe", 20, 60, 70, 20),
+            B("um", 95, 60, 30, 20),
+            B("provider", 130, 60, 80, 20)
+        };
+        List<OcrLine> lines = TextModeSelector.GroupLines(blocks);
+
+        // Hovering any word (or the gap between words) hits the whole phrase line.
+        Assert.Same(lines[0], TextModeSelector.FindLineAt(lines, 50, 25));
+        Assert.Same(lines[0], TextModeSelector.FindLineAt(lines, 95, 25));
+        Assert.Null(TextModeSelector.FindLineAt(lines, 5, 5));
+
+        var firstOnly = TextModeSelector.SelectLinesByRectangle(lines, 0, 0, 400, 45);
+        Assert.Equal(["Ainda sem resultados"], firstOnly.Select(l => l.Text));
+        var both = TextModeSelector.SelectLinesByRectangle(lines, 0, 0, 400, 100);
+        Assert.Equal(["Ainda sem resultados", "escolhe um provider"], both.Select(l => l.Text));
+    }
+
+    [Fact]
     public void CollapseExtraSpaces_AndTryExtractHttpUrl_WorkSafely()
     {
         Assert.Equal("hello world 123", TextModeSelector.CollapseExtraSpaces("  hello   world\t123 \n"));

@@ -70,12 +70,20 @@ public static class TextAreaSelection
             .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Text) && b.Width > 0 && b.Height > 0)
             .ToList() ?? [];
 
-    /// <summary>Full recognised text for the selected area, falling back to reconstructing it from blocks.</summary>
+    /// <summary>
+    /// Full recognised text for the selected area, rebuilt from blocks so word-level OCR fragments
+    /// are joined into visual lines; falls back to the provider text when there are no blocks.
+    /// </summary>
     public static string ResolveAreaText(OcrResult? result)
     {
         if (result is null) return "";
-        string text = result.Text?.Trim() ?? "";
-        return text.Length > 0 ? text : TextModeSelector.BuildText(result.Blocks).Trim();
+        List<OcrBlock> withBounds = SelectableBlocks(result);
+        if (withBounds.Count > 0)
+        {
+            string fromBlocks = TextModeSelector.BuildText(withBounds).Trim();
+            if (fromBlocks.Length > 0) return fromBlocks;
+        }
+        return result.Text?.Trim() ?? "";
     }
 
     /// <summary>

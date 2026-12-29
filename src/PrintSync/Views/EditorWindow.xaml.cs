@@ -768,7 +768,6 @@ public partial class EditorWindow : Window
                 return;
             }
 
-            string textToCopy = text;
             if (TextAreaSelection.ShouldShowRegionPicker(_settings?.AutoCopyOcrText ?? false, result))
             {
                 BitmapSource cropSource = ScreenCapture.FromPng(croppedPng);
@@ -795,12 +794,15 @@ public partial class EditorWindow : Window
                     EditorStatusText.Text = Localizer.Instance.Get("Status_OcrCancelled");
                     return;
                 }
-                textToCopy = picker.SelectedText.Trim();
+                string copiedText = picker.SelectedText.Trim();
+                EditorStatusText.Text = Localizer.Instance.Format(
+                    "Status_OcrCopied", copiedText.Length, result.ProviderName, "");
+                return;
             }
 
-            bool copied = await ClipboardHelper.CopyTextAsync(textToCopy);
+            bool copied = await ClipboardHelper.CopyTextAsync(text);
             EditorStatusText.Text = copied
-                ? Localizer.Instance.Format("Status_OcrCopied", textToCopy.Length, result.ProviderName, "")
+                ? Localizer.Instance.Format("Status_OcrCopied", text.Length, result.ProviderName, "")
                 : Localizer.Instance.Format("Status_OcrCopyBusy", result.ProviderName, "");
         }
         catch (Exception ex)

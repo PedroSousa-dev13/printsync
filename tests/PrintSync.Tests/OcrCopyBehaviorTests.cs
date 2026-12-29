@@ -84,6 +84,28 @@ public sealed class OcrCopyBehaviorTests
     }
 
     [Fact]
+    public void ResolveAreaText_JoinsWordBlocksIntoVisualLines()
+    {
+        var result = new OcrResult
+        {
+            Text = "Ainda" + Environment.NewLine + "sem" + Environment.NewLine + "resultados" + Environment.NewLine + "escolhe um provider",
+            Blocks =
+            [
+                new OcrBlock { Text = "Ainda", X = 10, Y = 10, Width = 80, Height = 30 },
+                new OcrBlock { Text = "sem", X = 100, Y = 12, Width = 60, Height = 28 },
+                new OcrBlock { Text = "resultados", X = 170, Y = 10, Width = 150, Height = 30 },
+                new OcrBlock { Text = "escolhe", X = 20, Y = 60, Width = 70, Height = 20 },
+                new OcrBlock { Text = "um", X = 95, Y = 60, Width = 30, Height = 20 },
+                new OcrBlock { Text = "provider", X = 130, Y = 60, Width = 80, Height = 20 }
+            ]
+        };
+
+        Assert.Equal(
+            "Ainda sem resultados" + Environment.NewLine + "escolhe um provider",
+            TextAreaSelection.ResolveAreaText(result));
+    }
+
+    [Fact]
     public void SelectableBlocks_FilterEmptyAndInvalidBounds()
     {
         var result = new OcrResult

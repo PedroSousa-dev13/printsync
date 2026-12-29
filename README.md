@@ -19,11 +19,17 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Downloads & installation
 
-- **Installer (`PrintSync-1.16.0-Setup.exe`)** or **Portable ZIP (`PrintSync-1.16.0-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
+- **Installer (`PrintSync-1.16.1-Setup.exe`)** or **Portable ZIP (`PrintSync-1.16.1-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
 
 ## Status
 
-All planned milestones are implemented in code — **current release: `v1.16.0`**.
+All planned milestones are implemented in code — **current release: `v1.16.1`**.
+
+### What's new in v1.16.1
+
+- **OCR lines grouped by phrase:** word-level OCR blocks are merged into visual lines, so the text overlay highlights and selects the whole phrase (for example `Ainda sem resultados`) instead of one word at a time; copied text is also rebuilt line by line.
+- **Pick the characters you want before closing:** after choosing an area with **Copy text** (Editor or preview), the copy stage shows the recognised text in a selectable panel. Click a line to pre-select its phrase, adjust the selection to the exact characters you want, then copy with **Copy**, `Ctrl+C` or right-click; the window stays open until you close it (**Close** or `Esc`).
+- **Quick screen text mode unchanged:** the tray/hotkey screen text mode still copies on click and closes immediately, now selecting whole phrases.
 
 ### What's new in v1.16.0
 
@@ -67,7 +73,7 @@ All planned milestones are implemented in code — **current release: `v1.16.0`*
 - Global hotkeys (configurable in Settings): `Ctrl+Shift+S` (region), `Ctrl+Shift+F` (full screen), `Ctrl+Shift+W` (window picker) — supports Ctrl/Shift/Alt/Win with a letter, digit, F1–F12, Space, Tab, Esc or PrintScreen; invalid or duplicate combinations fall back to defaults
 - Optional Print Screen takeover (Settings → Print Screen key, off by default): pauses Windows' "Print screen opens Snipping Tool" shortcut and maps Print Screen to Region (default), Full screen or Window capture. Turning the option off restores the previous Windows setting.
 - Editor & privacy (Edit button on a capture): non-destructive annotations (arrow, rectangle, ellipse, line, text, translucent highlight with colour swatches), crop, and privacy redaction with blur, pixelate and blackout; undo (Ctrl+Z) and redo (Ctrl+Y); edited captures are auto-saved to the library and all exported PNGs have ancillary metadata chunks stripped (text, EXIF, timestamps, colour profiles).
-- OCR (Copy text button on a capture and in the Editor): 100% local text extraction with bundled PP-OCRv5 Latin models via RapidOCR/ONNX (Portuguese and other Latin-script languages), tuned for low latency (capped ONNX threads + parallel line recognition), with the built-in Windows OCR as automatic fallback. The Copy text action opens an area-selection overlay over the displayed image and OCRs only the dragged region (`Esc`/right-click cancels). By default the chosen region stays visible with its recognised lines selectable (click a line, drag to select several, or right-click for copy options), so you can copy only what you want; enable **Copy all recognised text automatically after OCR** in Settings → Library & privacy to copy the whole area immediately. Copied text is saved with the capture so the Recent sidebar can be searched by text (case-insensitive, accent-tolerant).
+- OCR (Copy text button on a capture and in the Editor): 100% local text extraction with bundled PP-OCRv5 Latin models via RapidOCR/ONNX (Portuguese and other Latin-script languages), tuned for low latency (capped ONNX threads + parallel line recognition), with the built-in Windows OCR as automatic fallback. The Copy text action opens an area-selection overlay over the displayed image and OCRs only the dragged region (`Esc`/right-click cancels). By default the chosen region stays visible with word-level OCR blocks grouped into phrase lines (click a line, drag to select several, or right-click for copy options) plus a selectable text panel where you can pick the exact characters to copy; the picker stays open after copying until you close it (**Close**/`Esc`). Enable **Copy all recognised text automatically after OCR** in Settings → Library & privacy to copy the whole area immediately. Copied text is saved with the capture so the Recent sidebar can be searched by text (case-insensitive, accent-tolerant).
 - Export & sharing: Save as PNG, JPEG or WebP (default format in Settings, filename templates); Upload to a generic HTTP multipart endpoint, a JSON webhook (base64 data URI) or an S3-compatible bucket (AWS Signature V4, path-style). Bearer tokens and S3 secret keys are encrypted at rest with Windows DPAPI (current user); the Upload button copies the returned link to the clipboard.
 
 - Branding & UX (M5): custom multi-resolution app icon (executable, windows, tray and sidebar), refined dark theme (text inputs, tooltips, and dark context menus for both in-app menus and the system tray), first-run welcome/onboarding guide (reopenable from Settings), live UI language switching between **English** and **Português (pt-PT)** (plus automatic Windows language detection) and configurable library history size with a shortcut to open the local library folder.

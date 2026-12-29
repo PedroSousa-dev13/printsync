@@ -7,35 +7,80 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         WindowStartupLocation="Manual" Cursor="Cross" Focusable="True"
-        KeyDown="Window_KeyDown">
+        PreviewKeyDown="Window_KeyDown">
     <Border x:Name="Frame" Background="Transparent" BorderBrush="{DynamicResource LineStrong}" BorderThickness="0">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Border x:Name="Header" Grid.Row="0" Height="40" Visibility="Collapsed"
                     Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-                <TextBlock Text="{local:Loc TextMode_Hint}" Foreground="{DynamicResource Muted}" FontSize="12"
+                <TextBlock x:Name="HeaderHint" Text="{local:Loc TextMode_Hint}" Foreground="{DynamicResource Muted}" FontSize="12"
                            VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14,0" TextTrimming="CharacterEllipsis"/>
             </Border>
-            <Grid Grid.Row="1" x:Name="Root" ClipToBounds="True" Background="Transparent"
+            <Grid Grid.Row="1" x:Name="Root" ClipToBounds="True" Background="{DynamicResource SurfaceDeep}"
                   MouseMove="Root_MouseMove"
+                  MouseLeave="Root_MouseLeave"
                   MouseLeftButtonDown="Root_MouseLeftButtonDown"
                   MouseLeftButtonUp="Root_MouseLeftButtonUp"
                   MouseRightButtonDown="Root_MouseRightButtonDown">
-                <Image x:Name="BackgroundImage" Stretch="Fill" IsHitTestVisible="False"/>
-                <Canvas x:Name="BoxCanvas" IsHitTestVisible="False"/>
-                <Rectangle x:Name="SelectionRect" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
-                           Fill="{DynamicResource OverlayFillAccentSoft}" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" IsHitTestVisible="False"/>
-                <controls:PixelMagnifierControl x:Name="Magnifier" Visibility="Collapsed"
-                                                HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                <Grid x:Name="ImageHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      ClipToBounds="True" Background="Transparent">
+                    <Image x:Name="BackgroundImage" Stretch="Fill" IsHitTestVisible="False"/>
+                    <Canvas x:Name="BoxCanvas" IsHitTestVisible="False"/>
+                    <Rectangle x:Name="SelectionRect" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                               Fill="{DynamicResource OverlayFillAccentSoft}" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" IsHitTestVisible="False"/>
+                    <controls:PixelMagnifierControl x:Name="Magnifier" Visibility="Collapsed"
+                                                    HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                </Grid>
                 <Border x:Name="HintBanner" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"
                         Background="{DynamicResource OverlayScrimStrong}" BorderBrush="{DynamicResource OverlayFillAccentSoft}" BorderThickness="1"
                         CornerRadius="20" Padding="18,8" IsHitTestVisible="False">
                     <TextBlock Foreground="{DynamicResource Text}" FontSize="13" Text="{local:Loc TextMode_Hint}"/>
                 </Border>
             </Grid>
+            <Border x:Name="CopyPanel" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource Surface}"
+                    BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,10">
+                <Grid Height="132">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="92"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBox x:Name="RecognizedTextBox" Grid.Row="0" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                             AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Cursor="IBeam"
+                             IsInactiveSelectionHighlightEnabled="True" SelectionChanged="RecognizedTextBox_SelectionChanged"
+                             FontFamily="Segoe UI" FontSize="13">
+                        <TextBox.Template>
+                            <ControlTemplate TargetType="TextBox">
+                                <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                                    <ScrollViewer x:Name="PART_ContentHost" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                        <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccentDeep}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </TextBox.Template>
+                    </TextBox>
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="CopyStatusText" Grid.Column="0" Foreground="{DynamicResource Muted}" FontSize="11.5"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                        <Button x:Name="CopyButton" Grid.Column="1" Style="{StaticResource PrimaryAction}" Content="{local:Loc TextMode_Copy}"
+                                Padding="14,6" Height="32" Margin="0,0,8,0" Click="CopyButton_Click"/>
+                        <Button x:Name="CloseButton" Grid.Column="2" Style="{StaticResource GhostAction}" Content="{local:Loc TextMode_Close}"
+                                Padding="14,6" Height="32" Click="CloseButton_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </Window>
