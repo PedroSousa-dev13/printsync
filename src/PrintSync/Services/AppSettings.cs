@@ -203,6 +203,12 @@ public sealed class AppSettings
     // ----- M17.2 automatic OCR indexing & privacy -----
     public bool AutoOcrIndexing { get; set; } = true;
     public bool ExcludeSensitiveFromOcr { get; set; } = true;
+
+    /// <summary>
+    /// When true, Copy text immediately copies all recognised text from the selected area.
+    /// When false (default), the selected area stays displayed with selectable OCR lines so the user can copy only what they want.
+    /// </summary>
+    public bool AutoCopyOcrText { get; set; }
     public List<string> PrivacyExcludedProcesses { get; set; } = DefaultPrivacyExcludedProcesses();
 
     public static List<string> DefaultPrivacyExcludedProcesses() =>

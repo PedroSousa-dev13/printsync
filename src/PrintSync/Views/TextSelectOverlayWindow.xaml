@@ -8,21 +8,34 @@
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         WindowStartupLocation="Manual" Cursor="Cross" Focusable="True"
         KeyDown="Window_KeyDown">
-    <Grid x:Name="Root" ClipToBounds="True" Background="Transparent"
-          MouseMove="Root_MouseMove"
-          MouseLeftButtonDown="Root_MouseLeftButtonDown"
-          MouseLeftButtonUp="Root_MouseLeftButtonUp"
-          MouseRightButtonDown="Root_MouseRightButtonDown">
-        <Image x:Name="BackgroundImage" Stretch="Fill" IsHitTestVisible="False"/>
-        <Canvas x:Name="BoxCanvas" IsHitTestVisible="False"/>
-        <Rectangle x:Name="SelectionRect" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
-                   Fill="{DynamicResource OverlayFillAccentSoft}" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" IsHitTestVisible="False"/>
-        <controls:PixelMagnifierControl x:Name="Magnifier" Visibility="Collapsed"
-                                        HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
-        <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"
-                Background="{DynamicResource OverlayScrimStrong}" BorderBrush="{DynamicResource OverlayFillAccentSoft}" BorderThickness="1"
-                CornerRadius="20" Padding="18,8" IsHitTestVisible="False">
-            <TextBlock Foreground="{DynamicResource Text}" FontSize="13" Text="{local:Loc TextMode_Hint}"/>
-        </Border>
-    </Grid>
+    <Border x:Name="Frame" Background="Transparent" BorderBrush="{DynamicResource LineStrong}" BorderThickness="0">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <Border x:Name="Header" Grid.Row="0" Height="40" Visibility="Collapsed"
+                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+                <TextBlock Text="{local:Loc TextMode_Hint}" Foreground="{DynamicResource Muted}" FontSize="12"
+                           VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14,0" TextTrimming="CharacterEllipsis"/>
+            </Border>
+            <Grid Grid.Row="1" x:Name="Root" ClipToBounds="True" Background="Transparent"
+                  MouseMove="Root_MouseMove"
+                  MouseLeftButtonDown="Root_MouseLeftButtonDown"
+                  MouseLeftButtonUp="Root_MouseLeftButtonUp"
+                  MouseRightButtonDown="Root_MouseRightButtonDown">
+                <Image x:Name="BackgroundImage" Stretch="Fill" IsHitTestVisible="False"/>
+                <Canvas x:Name="BoxCanvas" IsHitTestVisible="False"/>
+                <Rectangle x:Name="SelectionRect" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                           Fill="{DynamicResource OverlayFillAccentSoft}" Stroke="{DynamicResource Accent}" StrokeThickness="1.5" IsHitTestVisible="False"/>
+                <controls:PixelMagnifierControl x:Name="Magnifier" Visibility="Collapsed"
+                                                HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                <Border x:Name="HintBanner" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"
+                        Background="{DynamicResource OverlayScrimStrong}" BorderBrush="{DynamicResource OverlayFillAccentSoft}" BorderThickness="1"
+                        CornerRadius="20" Padding="18,8" IsHitTestVisible="False">
+                    <TextBlock Foreground="{DynamicResource Text}" FontSize="13" Text="{local:Loc TextMode_Hint}"/>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
 </Window>

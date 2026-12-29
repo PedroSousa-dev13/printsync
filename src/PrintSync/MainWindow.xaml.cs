@@ -2963,8 +2963,8 @@ public partial class MainWindow : Window
                 return;
 
             StatusText.Text = Loc.Get("Status_OcrReading");
-            OcrResult result = await TextAreaSelection.RecognizeAreaAsync(_ocr, png, selected);
-            string text = result.Text.Trim();
+            (byte[] croppedPng, OcrResult result) = await TextAreaSelection.CropAndRecognizeAreaAsync(_ocr, png, selected);
+            string text = TextAreaSelection.ResolveAreaText(result);
             if (text.Length == 0)
             {
                 StatusText.Text = Loc.Format("Status_OcrNoText", result.ProviderName);
@@ -2987,9 +2987,39 @@ public partial class MainWindow : Window
                 }
             }
 
-            bool copied = await TryCopyTextAsync(text);
+            string textToCopy = text;
+            if (TextAreaSelection.ShouldShowRegionPicker(_settings.AutoCopyOcrText, result))
+            {
+                BitmapSource cropSource = ScreenCapture.FromPng(croppedPng);
+                var picker = new TextSelectOverlayWindow(
+                    cropSource, TextAreaSelection.SelectableBlocks(result), isScreenCapture: false, owner: this);
+                bool? picked = picker.ShowDialog();
+                if (picked == true && !string.IsNullOrWhiteSpace(picker.UrlToOpen))
+                {
+                    string url = picker.UrlToOpen!;
+                    if (Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                        StatusText.Text = Loc.Format("TextMode_UrlOpened", ShortenToastText(url));
+                    }
+                    else
+                    {
+                        StatusText.Text = Loc.Get("Status_OcrCancelled");
+                    }
+                    return;
+                }
+                if (picked != true || string.IsNullOrWhiteSpace(picker.SelectedText))
+                {
+                    StatusText.Text = Loc.Get("Status_OcrCancelled");
+                    return;
+                }
+                textToCopy = picker.SelectedText.Trim();
+            }
+
+            bool copied = await TryCopyTextAsync(textToCopy);
             StatusText.Text = copied
-                ? Loc.Format("Status_OcrCopied", text.Length, result.ProviderName, historyWarning)
+                ? Loc.Format("Status_OcrCopied", textToCopy.Length, result.ProviderName, historyWarning)
                 : Loc.Format("Status_OcrCopyBusy", result.ProviderName, historyWarning);
         }
         catch (Exception ex)

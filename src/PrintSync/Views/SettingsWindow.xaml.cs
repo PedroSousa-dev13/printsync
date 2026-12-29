@@ -920,6 +920,7 @@ public partial class SettingsWindow : Window
         SaveEditableProjectsToggle.IsChecked = s.SaveEditableProjectsInLibrary;
         AutoOcrIndexToggle.IsChecked = s.AutoOcrIndexing;
         ExcludeSensitiveOcrToggle.IsChecked = s.ExcludeSensitiveFromOcr;
+        AutoCopyOcrToggle.IsChecked = s.AutoCopyOcrText;
         PrivacyExcludedBox.Text = string.Join(", ", s.PrivacyExcludedProcesses);
         McpEnabledToggle.IsChecked = s.McpEnabled;
         McpAllowInteractiveRecipesToggle.IsChecked = s.McpAllowInteractiveRecipes;
@@ -1148,6 +1149,7 @@ public partial class SettingsWindow : Window
         s.PreferOutlookForEmail = PreferOutlookToggle.IsChecked == true;
         s.AutoOcrIndexing = AutoOcrIndexToggle.IsChecked == true;
         s.ExcludeSensitiveFromOcr = ExcludeSensitiveOcrToggle.IsChecked == true;
+        s.AutoCopyOcrText = AutoCopyOcrToggle.IsChecked == true;
         s.PrivacyExcludedProcesses = AppSettings.NormalizePrivacyExcludedProcesses(
             PrivacyExcludedBox.Text.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries), useDefaultsWhenNull: false);
         s.McpEnabled = McpEnabledToggle.IsChecked == true;

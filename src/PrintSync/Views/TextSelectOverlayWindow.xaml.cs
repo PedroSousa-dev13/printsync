@@ -33,7 +33,11 @@ public partial class TextSelectOverlayWindow : Window
     private static readonly Brush HoverStroke = Frozen(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE8, 0xD8, 0xA6)));
     private static readonly Brush SelectedFill = Frozen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x66, 0xE8, 0xD8, 0xA6)));
 
+    private const double CropHeaderHeight = 40;
+    private const double CropFrameBorder = 1;
+
     private readonly IReadOnlyList<OcrBlock> _blocks;
+    private readonly bool _isScreenCapture;
     private readonly List<BlockShape> _shapes = [];
     private readonly double _imgWidth;
     private readonly double _imgHeight;
@@ -60,12 +64,16 @@ public partial class TextSelectOverlayWindow : Window
         ArgumentNullException.ThrowIfNull(blocks);
         _imgWidth = screenshot.PixelWidth;
         _imgHeight = screenshot.PixelHeight;
+        _isScreenCapture = isScreenCapture;
         _blocks = blocks.Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Text) && b.Width > 0 && b.Height > 0).ToList();
         BackgroundImage.Source = screenshot;
         if (owner is not null) Owner = owner;
 
         if (isScreenCapture)
         {
+            Frame.BorderThickness = new Thickness(0);
+            Header.Visibility = Visibility.Collapsed;
+            HintBanner.Visibility = Visibility.Visible;
             Magnifier.Attach(screenshot, WindowCapture.VirtualScreenX, WindowCapture.VirtualScreenY);
             Left = SystemParameters.VirtualScreenLeft;
             Top = SystemParameters.VirtualScreenTop;
@@ -74,13 +82,21 @@ public partial class TextSelectOverlayWindow : Window
         }
         else
         {
+            Title = Localizer.Instance.Get("Action_CopyText");
+            Frame.BorderThickness = new Thickness(CropFrameBorder);
+            Header.Visibility = Visibility.Visible;
+            HintBanner.Visibility = Visibility.Collapsed;
             Magnifier.Attach(screenshot, 0, 0);
+
             Rect workArea = GetWorkArea(owner);
-            double maxWidth = Math.Max(1, workArea.Width - 48);
-            double maxHeight = Math.Max(1, workArea.Height - 72);
-            double scale = Math.Min(1, Math.Min(maxWidth / Math.Max(1, _imgWidth), maxHeight / Math.Max(1, _imgHeight)));
-            Width = Math.Max(1, _imgWidth * scale);
-            Height = Math.Max(1, _imgHeight * scale);
+            double maxWidth = Math.Max(1, workArea.Width - 64 - CropFrameBorder * 2);
+            double maxHeight = Math.Max(1, workArea.Height - 64 - CropHeaderHeight - CropFrameBorder * 2);
+            double fit = Math.Min(maxWidth / Math.Max(1, _imgWidth), maxHeight / Math.Max(1, _imgHeight));
+            double scale = Math.Clamp(fit, 0.05, 3.0);
+            double scaledWidth = Math.Max(1, Math.Round(_imgWidth * scale));
+            double scaledHeight = Math.Max(1, Math.Round(_imgHeight * scale));
+            Width = scaledWidth + CropFrameBorder * 2;
+            Height = CropHeaderHeight + scaledHeight + CropFrameBorder * 2;
 
             double centerX = owner is not null ? owner.Left + owner.ActualWidth / 2 : workArea.Left + workArea.Width / 2;
             double centerY = owner is not null ? owner.Top + owner.ActualHeight / 2 : workArea.Top + workArea.Height / 2;
@@ -284,7 +300,17 @@ public partial class TextSelectOverlayWindow : Window
         _lastDip = e.GetPosition(Root);
         (double ix, double iy) = DipToImage(_lastDip);
         OcrBlock? hit = TextModeSelector.FindBlockAt(_blocks, ix, iy);
-        if (hit is null) return;
+        if (hit is null)
+        {
+            if (!_isScreenCapture)
+            {
+                e.Handled = true;
+                SelectedText = "";
+                UrlToOpen = null;
+                DialogResult = false;
+            }
+            return;
+        }
         e.Handled = true;
         _rightClickedText = hit.Text.Trim();
 

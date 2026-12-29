@@ -900,6 +900,8 @@
                                             <TextBlock Text="{local:Loc Settings_CardOcrPrivacy}" Style="{StaticResource CardTitle}" Margin="0,0,0,4"/>
                                             <CheckBox x:Name="AutoOcrIndexToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_AutoOcrIndex}"/>
                                             <CheckBox x:Name="ExcludeSensitiveOcrToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_ExcludeSensitiveOcr}"/>
+                                            <CheckBox x:Name="AutoCopyOcrToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_AutoCopyOcrText}"/>
+                                            <TextBlock Text="{local:Loc Settings_AutoCopyOcrTextHint}" Style="{StaticResource HintText}" Margin="0,0,54,6"/>
                                             <TextBlock Text="{local:Loc Settings_OcrPrivacyHint}" Style="{StaticResource HintText}" Margin="0,2,0,6"/>
                                             <TextBlock Text="{local:Loc Settings_PrivacyExcludedProcesses}" Style="{StaticResource FieldLabel}" Margin="0,4,0,4"/>
                                             <TextBox x:Name="PrivacyExcludedBox"/>

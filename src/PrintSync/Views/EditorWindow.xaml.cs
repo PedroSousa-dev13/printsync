@@ -760,17 +760,47 @@ public partial class EditorWindow : Window
 
             OcrService ocr = _destDeps?.Ocr ?? (_localOcr ??= OcrService.CreateDefault());
             EditorStatusText.Text = Localizer.Instance.Get("Status_OcrReading");
-            OcrResult result = await TextAreaSelection.RecognizeAreaAsync(ocr, png, selected);
-            string text = result.Text.Trim();
+            (byte[] croppedPng, OcrResult result) = await TextAreaSelection.CropAndRecognizeAreaAsync(ocr, png, selected);
+            string text = TextAreaSelection.ResolveAreaText(result);
             if (text.Length == 0)
             {
                 EditorStatusText.Text = Localizer.Instance.Format("Status_OcrNoText", result.ProviderName);
                 return;
             }
 
-            bool copied = await ClipboardHelper.CopyTextAsync(text);
+            string textToCopy = text;
+            if (TextAreaSelection.ShouldShowRegionPicker(_settings?.AutoCopyOcrText ?? false, result))
+            {
+                BitmapSource cropSource = ScreenCapture.FromPng(croppedPng);
+                var picker = new TextSelectOverlayWindow(
+                    cropSource, TextAreaSelection.SelectableBlocks(result), isScreenCapture: false, owner: this);
+                bool? picked = picker.ShowDialog();
+                if (picked == true && !string.IsNullOrWhiteSpace(picker.UrlToOpen))
+                {
+                    string url = picker.UrlToOpen!;
+                    if (Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                    {
+                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                        EditorStatusText.Text = Localizer.Instance.Format("TextMode_UrlOpened", url);
+                    }
+                    else
+                    {
+                        EditorStatusText.Text = Localizer.Instance.Get("Status_OcrCancelled");
+                    }
+                    return;
+                }
+                if (picked != true || string.IsNullOrWhiteSpace(picker.SelectedText))
+                {
+                    EditorStatusText.Text = Localizer.Instance.Get("Status_OcrCancelled");
+                    return;
+                }
+                textToCopy = picker.SelectedText.Trim();
+            }
+
+            bool copied = await ClipboardHelper.CopyTextAsync(textToCopy);
             EditorStatusText.Text = copied
-                ? Localizer.Instance.Format("Status_OcrCopied", text.Length, result.ProviderName, "")
+                ? Localizer.Instance.Format("Status_OcrCopied", textToCopy.Length, result.ProviderName, "")
                 : Localizer.Instance.Format("Status_OcrCopyBusy", result.ProviderName, "");
         }
         catch (Exception ex)

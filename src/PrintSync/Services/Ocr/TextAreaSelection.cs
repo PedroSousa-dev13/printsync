@@ -49,12 +49,39 @@ public static class TextAreaSelection
         return ScreenCapture.ToPng(crop);
     }
 
-    /// <summary>Crops the selected area and runs OCR on it.</summary>
-    public static async Task<OcrResult> RecognizeAreaAsync(
+    /// <summary>Crops the selected area and runs OCR on it, returning both the crop and the OCR result.</summary>
+    public static async Task<(byte[] CroppedPng, OcrResult Result)> CropAndRecognizeAreaAsync(
         OcrService ocr, byte[] png, Rectangle rect, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ocr);
         byte[] cropped = CropPng(png, rect);
-        return await ocr.RecognizeAsync(cropped, cancellationToken).ConfigureAwait(false);
+        OcrResult result = await ocr.RecognizeAsync(cropped, cancellationToken).ConfigureAwait(false);
+        return (cropped, result);
     }
+
+    /// <summary>Crops the selected area and runs OCR on it.</summary>
+    public static async Task<OcrResult> RecognizeAreaAsync(
+        OcrService ocr, byte[] png, Rectangle rect, CancellationToken cancellationToken = default) =>
+        (await CropAndRecognizeAreaAsync(ocr, png, rect, cancellationToken).ConfigureAwait(false)).Result;
+
+    /// <summary>OCR blocks that can be highlighted and picked interactively (valid text and bounds).</summary>
+    public static List<OcrBlock> SelectableBlocks(OcrResult? result) =>
+        result?.Blocks?
+            .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Text) && b.Width > 0 && b.Height > 0)
+            .ToList() ?? [];
+
+    /// <summary>Full recognised text for the selected area, falling back to reconstructing it from blocks.</summary>
+    public static string ResolveAreaText(OcrResult? result)
+    {
+        if (result is null) return "";
+        string text = result.Text?.Trim() ?? "";
+        return text.Length > 0 ? text : TextModeSelector.BuildText(result.Blocks).Trim();
+    }
+
+    /// <summary>
+    /// Default flow keeps the chosen area visible with selectable OCR lines; auto-copy (or an OCR result
+    /// without selectable blocks) copies the whole recognised text immediately.
+    /// </summary>
+    public static bool ShouldShowRegionPicker(bool autoCopy, OcrResult? result) =>
+        !autoCopy && SelectableBlocks(result).Count > 0;
 }
