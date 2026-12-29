@@ -4,6 +4,7 @@ using PrintSync.Services.Localization;
 
 namespace PrintSync.Tests;
 
+[Collection("LocalizerState")]
 public sealed class PrintScreenAndInstallerLanguageTests
 {
     [Fact]

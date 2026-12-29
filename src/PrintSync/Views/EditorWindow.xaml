@@ -444,6 +444,14 @@
                                 <TextBlock Text="{local:Loc Editor_RedactText}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
+                        <Button x:Name="CopyTextButton" Style="{StaticResource ToolButton}" Click="CopyText_Click"
+                                VerticalAlignment="Center"
+                                ToolTip="{local:Loc Tooltip_CopyText}" AutomationProperties.Name="{local:Loc Action_CopyText}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource ToolButtonIcon}" Data="M9 9h10v11H9z M5 15V4h10"/>
+                                <TextBlock Text="{local:Loc Action_CopyText}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                 </StackPanel>
             </Border>
 

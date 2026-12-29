@@ -87,6 +87,7 @@ public partial class MainWindow : Window
     private bool _exiting;
     private bool _hiddenHintShown;
     private bool _suppressSelection;
+    private int _recentLoadVersion;
 
     private static Localizer Loc => Localizer.Instance;
 
@@ -172,6 +173,7 @@ public partial class MainWindow : Window
         WorkAreaMaximizer.Attach(this);
         _hotkeyManager = new HotkeyManager(_hwnd);
         RegisterHotkeys();
+        ApplyStartupPreference();
         ApplyPrintScreenOnStartup();
         StartIpcAndWatcher();
         SystemEvents.UserPreferenceChanged += OnSystemPreferencesChanged;
@@ -301,7 +303,10 @@ public partial class MainWindow : Window
             RenderOptions.SetBitmapScalingMode(RecentList, mode);
             if (PreviewImage is not null) RenderOptions.SetBitmapScalingMode(PreviewImage, mode);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Could not apply RDP rendering mode", ex);
+        }
     }
 
     private void TrimWorkingSetIfIdle()
@@ -318,7 +323,7 @@ public partial class MainWindow : Window
         if (e.Category != UserPreferenceCategory.General) return;
         if (!string.Equals(_settings.UiTheme, ThemeService.System, StringComparison.OrdinalIgnoreCase)) return;
         try { Dispatcher.BeginInvoke(new Action(() => ApplySettingsToRuntime())); }
-        catch { }
+        catch (Exception ex) { AppLog.Warn("Could not refresh theme after a system preference change", ex); }
     }
 
     /// <summary>Applies all settings that affect the running UI (theme, hotkeys, language, Library size, upload UI).</summary>
@@ -331,12 +336,37 @@ public partial class MainWindow : Window
         _history.Trim();
         LoadRecent();
         ApplyHotkeys();
+        ApplyStartupPreference();
         EnsurePrintScreenStateApplied();
         UpdateDelayUi();
         UpdateUploadButton();
         UpdatePrintButton();
         ApplyRdpRendering();
         _tray.RefreshHideTrayIcon();
+    }
+
+    /// <summary>Synchronizes the HKCU Run entry with the persisted preference (enabled by default).</summary>
+    private void ApplyStartupPreference()
+    {
+        if (AppSettings.DataDirectoryOverride is not null) return;
+        try
+        {
+            var startup = new StartupService();
+            if (_settings.RunAtStartup)
+            {
+                string command = startup.BuildCommand();
+                if (command.Length > 0 && !startup.IsEnabled(command))
+                    startup.SetEnabled(true);
+            }
+            else if (startup.IsEnabled())
+            {
+                startup.SetEnabled(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Could not apply the Windows startup preference", ex);
+        }
     }
 
     private bool EnsureSettingsAllowed()
@@ -1585,7 +1615,10 @@ public partial class MainWindow : Window
                     AppLog.Info("Monitor layout changed since last region; using intersected region.");
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Could not compare the monitor layout signature", ex);
+            }
 
             if (IsVisible) Hide();
             await Task.Delay(100);
@@ -1768,7 +1801,8 @@ public partial class MainWindow : Window
 
     private static void CloseTextModeIndicator(Window? window)
     {
-        try { window?.Close(); } catch { }
+        try { window?.Close(); }
+        catch (Exception ex) { AppLog.Warn("Could not close the text-mode indicator window", ex); }
     }
 
     private async Task CaptureClipboardImageAsync(PostCaptureRequest? postOverride = null)
@@ -2016,7 +2050,7 @@ public partial class MainWindow : Window
     {
         if (!_settings.ShowToastNotifications || _exiting) return;
         try { ToastManager.Show(_settings, message, null, null, null, null, m => StatusText.Text = m); }
-        catch { }
+        catch (Exception ex) { AppLog.Warn("Could not show toast notification", ex); }
     }
 
     private sealed class ProtectedSidecarStore(string reason) : IEditorProjectSidecarStore
@@ -2068,25 +2102,26 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private CaptureRecord? ResolveEditorRecord(CaptureRecord? record, byte[] png, out bool detached)
+    private async Task<(CaptureRecord? Record, bool Detached)> ResolveEditorRecordAsync(CaptureRecord? record, byte[] png)
     {
-        detached = false;
-        if (record is null) return null;
+        if (record is null) return (null, false);
         try
         {
-            if (File.Exists(record.FilePath) && File.ReadAllBytes(record.FilePath).AsSpan().SequenceEqual(png))
-                return record;
+            if (File.Exists(record.FilePath)
+                && (await File.ReadAllBytesAsync(record.FilePath)).AsSpan().SequenceEqual(png))
+                return (record, false);
         }
         catch (Exception ex) { AppLog.Warn("Could not compare the preview with its Library image", ex); }
         // Keep the displayed image as a separate copy rather than overwriting a newer or unavailable record.
-        detached = true;
-        return null;
+        return (null, true);
     }
 
     private async Task<byte[]?> OpenEditorForPipelineAsync(ExportContext ctx)
     {
         CaptureRecord? record = ctx.SourceRecordId is { } srcId ? _history.GetById(srcId) : null;
-        record = ResolveEditorRecord(record, ctx.PngBytes, out bool detached);
+        var resolvedRecord = await ResolveEditorRecordAsync(record, ctx.PngBytes);
+        record = resolvedRecord.Record;
+        bool detached = resolvedRecord.Detached;
         if (detached)
         {
             ctx.SourceRecordId = null;
@@ -2145,9 +2180,9 @@ public partial class MainWindow : Window
     /// Runs EditorWindow modally bound to an optional <see cref="EditorSessionController"/>. Non-closing Save
     /// and Apply both update an existing Library record in place (never appending duplicate rows).
     /// </summary>
-    private Task<byte[]?> RunEditorModalAsync(byte[] png, string title, EditorSessionController? session, EditorDocument? document = null, string? openWarning = null)
+    private async Task<byte[]?> RunEditorModalAsync(byte[] png, string title, EditorSessionController? session, EditorDocument? document = null, string? openWarning = null)
     {
-        byte[]? lastSavedBytes = null;
+        Task<byte[]?>? lastSavedRead = null;
         CaptureRecord? lastSavedRecord = null;
         var editor = document is null
             ? new EditorWindow(png, _settings, session, BuildDestinationDeps(), title, "PrintSync")
@@ -2155,9 +2190,7 @@ public partial class MainWindow : Window
         editor.SavedToLibrary += record =>
         {
             lastSavedRecord = record;
-            lastSavedBytes = null;
-            try { lastSavedBytes = File.ReadAllBytes(record.FilePath); }
-            catch (Exception ex) { AppLog.Warn("Could not refresh the preview after the Library save", ex); }
+            lastSavedRead = ReadSavedPreviewAsync(record);
             RefreshRecentAfterLibrarySave(record);
             _currentRecordId = record.Id;
             try { if (_settings.AutoOcrIndexing) _ocrIndexer.Enqueue(record.Id, record.FilePath); }
@@ -2168,6 +2201,7 @@ public partial class MainWindow : Window
         else editor.WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         bool? ok = editor.ShowDialog();
+        byte[]? lastSavedBytes = lastSavedRead is null ? null : await lastSavedRead;
         if (ok != true || editor.EditedPng is not byte[] edited)
         {
             if (lastSavedRecord is not null)
@@ -2184,12 +2218,22 @@ public partial class MainWindow : Window
                     StatusText.Text = Loc.Get("Status_SavedPreviewRefreshFailed");
                 }
             }
-            return Task.FromResult<byte[]?>(null);
+            return null;
         }
 
         string status = Loc.Get(session is null ? "Status_EditedOnly" : "Status_EditedSaved");
         PresentPng(edited, BuildInfoLine(edited), status);
-        return Task.FromResult<byte[]?>(edited);
+        return edited;
+    }
+
+    private static async Task<byte[]?> ReadSavedPreviewAsync(CaptureRecord record)
+    {
+        try { return await File.ReadAllBytesAsync(record.FilePath); }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Could not refresh the preview after the Library save", ex);
+            return null;
+        }
     }
 
     private static string BuildInfoLine(byte[] png)
@@ -2336,7 +2380,7 @@ public partial class MainWindow : Window
 
     private void QrDismiss_Click(object sender, RoutedEventArgs e) => HideQrBanner();
 
-    private void Edit_Click(object sender, RoutedEventArgs e) => OpenEditor();
+    private void Edit_Click(object sender, RoutedEventArgs e) => _ = OpenEditorAsync();
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -2380,24 +2424,27 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenEditor()
+    private async Task OpenEditorAsync()
     {
-        if (_lastPng is null) return;
+        byte[]? png = _lastPng;
+        if (png is null) return;
         try
         {
             CaptureRecord? record = _currentRecordId is { } id ? _history.GetById(id) : null;
-            record = ResolveEditorRecord(record, _lastPng, out bool detached);
+            var resolvedRecord = await ResolveEditorRecordAsync(record, png);
+            record = resolvedRecord.Record;
+            bool detached = resolvedRecord.Detached;
             if (detached) _currentRecordId = null;
             string mode = string.IsNullOrWhiteSpace(record?.Mode) ? Loc.Get("Mode_Edited") : record!.Mode;
             string? warning = detached ? Loc.Get("Editor_PreviewDetached") : null;
             bool blockSidecarSave = false;
             EditorDocument? document = record is not null
-                ? TryLoadLibraryProject(record.FilePath, _lastPng, record, out warning, out blockSidecarSave)
+                ? TryLoadLibraryProject(record.FilePath, png, record, out warning, out blockSidecarSave)
                 : null;
             EditorSessionController? session = (record is not null || _settings.SaveToLibrary)
                 ? CreateEditorSession(record, mode, record?.Title ?? "", blockSidecarSave)
                 : null;
-            _ = RunEditorModalAsync(_lastPng, record?.Title ?? "", session, document, warning);
+            _ = RunEditorModalAsync(png, record?.Title ?? "", session, document, warning);
         }
         catch (Exception ex) { StatusText.Text = Loc.Format("Error_ReadEdited", ex.Message); }
     }
@@ -2908,10 +2955,15 @@ public partial class MainWindow : Window
         byte[] png = _lastPng;
         long? recordId = _currentRecordId;
         CopyTextButton.IsEnabled = false;
-        StatusText.Text = Loc.Get("Status_OcrReading");
         try
         {
-            OcrResult result = await _ocr.RecognizeAsync(png);
+            BitmapSource source = ScreenCapture.FromPng(png);
+            var overlay = new TextAreaSelectWindow(source, this);
+            if (overlay.ShowDialog() != true || overlay.SelectedRect is not System.Drawing.Rectangle selected)
+                return;
+
+            StatusText.Text = Loc.Get("Status_OcrReading");
+            OcrResult result = await TextAreaSelection.RecognizeAreaAsync(_ocr, png, selected);
             string text = result.Text.Trim();
             if (text.Length == 0)
             {
@@ -2968,7 +3020,7 @@ public partial class MainWindow : Window
         return false;
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_lastPng is null) return;
         ExportFormat defaultFormat = ImageEncoder.Parse(_settings.ExportFormat);
@@ -2989,8 +3041,8 @@ public partial class MainWindow : Window
         {
             var options = QualityPromptHelper.ApplyInteractiveQuality(_settings, format, this);
             if (options is null) return;
-            byte[] encoded = ImageEncoder.Encode(_lastPng, format, options, new PrintSync.Services.Integrations.ProcessRunner());
-            File.WriteAllBytes(path, encoded);
+            byte[] encoded = await ImageEncoder.EncodeAsync(_lastPng, format, options, new PrintSync.Services.Integrations.ProcessRunner());
+            await File.WriteAllBytesAsync(path, encoded);
             DestinationSaveHelper.RecordAfterExport(_settings, path);
             SaveSettings();
             StatusText.Text = Loc.Format("Status_Saved", ImageEncoder.DisplayName(format), path);
@@ -3021,7 +3073,7 @@ public partial class MainWindow : Window
             }
 
             ExportFormat format = ImageEncoder.Parse(_settings.ExportFormat);
-            byte[] data = ImageEncoder.Encode(png, format);
+            byte[] data = await ImageEncoder.EncodeAsync(png, format, options: null);
             string fileName = _settings.BuildFileName(DateTime.Now) + "." + ImageEncoder.Extension(format);
             var request = new UploadRequest(data, fileName, ImageEncoder.MimeType(format), format.ToString().ToLowerInvariant(), width, height);
             UploadResult result = await _upload.UploadAsync(_settings, request);
@@ -3097,21 +3149,26 @@ public partial class MainWindow : Window
     /// <summary>Drops combining marks so "ola" matches "Olá" and vice versa.</summary>
     private static string FoldAccents(string value) => LibraryFilter.FoldAccents(value);
 
-    private void RecentList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void RecentList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        int version = ++_recentLoadVersion;
         if (_suppressSelection) return;
         if (RecentList.SelectedItem is not RecentItem item) return;
 
         try
         {
-            byte[] png = File.ReadAllBytes(item.FilePath);
+            byte[] png = await File.ReadAllBytesAsync(item.FilePath);
+            if (version != _recentLoadVersion) return;
+            if (RecentList.SelectedItem is not RecentItem current || current.Id != item.Id) return;
             _currentRecordId = item.Id;
             string info = $"{item.Width} × {item.Height} px · PNG · {item.Mode}";
             PresentPng(png, info, Loc.Format("Status_OpenedLibrary", item.Timestamp.ToLocalTime().ToString("HH:mm:ss")));
         }
         catch (Exception ex)
         {
-            StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
+            AppLog.Warn($"Could not load the Library image '{item.FilePath}'", ex);
+            if (version == _recentLoadVersion)
+                StatusText.Text = Loc.Format("Status_CaptureOpenError", ex.Message);
         }
     }
 
@@ -3126,7 +3183,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenLibraryItemInEditor(RecentItem item)
+    private async void OpenLibraryItemInEditor(RecentItem item)
     {
         try
         {
@@ -3137,8 +3194,10 @@ public partial class MainWindow : Window
                 StatusText.Text = Loc.Format("Status_CaptureOpenError", path);
                 return;
             }
-            byte[] png = File.ReadAllBytes(path);
-            record = ResolveEditorRecord(record, png, out bool detached);
+            byte[] png = await File.ReadAllBytesAsync(path);
+            var resolvedRecord = await ResolveEditorRecordAsync(record, png);
+            record = resolvedRecord.Record;
+            bool detached = resolvedRecord.Detached;
             _currentRecordId = detached ? null : item.Id;
             string mode = record?.Mode ?? item.Mode;
             string title = record?.Title ?? item.Title;
@@ -3252,9 +3311,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private sealed class RecentItem
+    private sealed class RecentItem : INotifyPropertyChanged
     {
+        private readonly System.Windows.Threading.Dispatcher _dispatcher =
+            Application.Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
         private ImageSource? _thumbnail;
+        private int _thumbnailRequested;
 
         public RecentItem(CaptureRecord record)
         {
@@ -3272,6 +3334,8 @@ public partial class MainWindow : Window
                 : $"{record.Mode} · {record.Title}";
         }
 
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public long Id { get; }
         public string FilePath { get; }
         public int Width { get; }
@@ -3283,7 +3347,38 @@ public partial class MainWindow : Window
         public string When { get; }
         public string Detail { get; }
 
-        public ImageSource? Thumbnail => _thumbnail ??= LoadThumbnail(FilePath);
+        // Load/decode thumbnails off the UI thread so scrolling long Libraries never blocks input.
+        public ImageSource? Thumbnail
+        {
+            get
+            {
+                if (_thumbnail is null && Interlocked.Exchange(ref _thumbnailRequested, 1) == 0)
+                    _ = LoadThumbnailAsync();
+                return _thumbnail;
+            }
+        }
+
+        private async Task LoadThumbnailAsync()
+        {
+            try
+            {
+                string path = FilePath;
+                ImageSource? image = await Task.Run(() => LoadThumbnail(path)).ConfigureAwait(false);
+                if (image is null || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return;
+                if (_dispatcher.CheckAccess()) SetThumbnail(image);
+                else _ = _dispatcher.BeginInvoke(new Action(() => SetThumbnail(image)));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Could not load Library thumbnail for '{FilePath}'", ex);
+            }
+        }
+
+        private void SetThumbnail(ImageSource image)
+        {
+            _thumbnail = image;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumbnail)));
+        }
 
         private static ImageSource? LoadThumbnail(string path)
         {
@@ -3299,8 +3394,9 @@ public partial class MainWindow : Window
                 image.Freeze();
                 return image;
             }
-            catch
+            catch (Exception ex)
             {
+                AppLog.Warn($"Could not decode Library thumbnail for '{path}'", ex);
                 return null;
             }
         }

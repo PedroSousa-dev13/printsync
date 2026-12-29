@@ -13,6 +13,7 @@ using PrintSync.Services.Diagnostics;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
+using PrintSync.Services.Logging;
 using PrintSync.Services.Theme;
 
 namespace PrintSync.Views;
@@ -55,6 +56,8 @@ public partial class SettingsWindow : Window
     private readonly List<TitleFixRule> _titleFixRules = [];
     private int? _settingsTabBeforeSearch;
     private int? _pendingDelayMillisecondsOverride;
+    private bool _closed;
+    private bool _profileBusy;
     private readonly StartupService _startup = new();
 
     private readonly string _httpTokenProtected;
@@ -96,8 +99,9 @@ public partial class SettingsWindow : Window
         PrivacyExcludedBox.Text = string.Join(", ", merged);
     }
 
-    private void ExportProfile_Click(object sender, RoutedEventArgs e)
+    private async void ExportProfile_Click(object sender, RoutedEventArgs e)
     {
+        if (_profileBusy) return;
         var dialog = new SaveFileDialog
         {
             Filter = "PrintSync profile (*.json)|*.json",
@@ -105,48 +109,72 @@ public partial class SettingsWindow : Window
             Title = Localizer.Instance.Get("Settings_ExportProfile")
         };
         if (dialog.ShowDialog(this) != true) return;
+        _profileBusy = true;
         try
         {
-            var snapshot = AppSettings.Load();
+            string path = dialog.FileName;
+            AppSettings snapshot = await Task.Run(() => AppSettings.Load());
+            if (_closed) return;
             ApplyTo(snapshot);
-            ProfileService.Export(snapshot, dialog.FileName);
+            await Task.Run(() => ProfileService.Export(snapshot, path));
+            if (_closed) return;
             MessageBox.Show(this, Localizer.Instance.Get("Settings_ExportProfileDone"),
                 "PrintSync", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
+            AppLog.Error("Profile export failed", ex);
+            if (_closed) return;
             MessageBox.Show(this, Localizer.Instance.Format("Settings_ExportProfileError", ex.Message),
                 "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+        finally
+        {
+            _profileBusy = false;
+        }
     }
 
-    private void ImportProfile_Click(object sender, RoutedEventArgs e)
+    private async void ImportProfile_Click(object sender, RoutedEventArgs e)
     {
+        if (_profileBusy) return;
         var dialog = new OpenFileDialog
         {
             Filter = "PrintSync profile (*.json)|*.json",
             Title = Localizer.Instance.Get("Settings_ImportProfile")
         };
         if (dialog.ShowDialog(this) != true) return;
+        _profileBusy = true;
         try
         {
-            AppSettings imported = ProfileService.ParseImport(dialog.FileName);
+            string path = dialog.FileName;
+            AppSettings imported = await Task.Run(() => ProfileService.ParseImport(path));
             ProfileImportPreview preview = ProfileService.Describe(imported);
+            if (_closed) return;
             MessageBoxResult answer = MessageBox.Show(this,
                 Localizer.Instance.Format("Settings_ImportProfileConfirm",
                     preview.HotkeyCount, preview.RecipeCount, preview.ExternalCommandCount, preview.ReplacementCount),
                 "PrintSync", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (answer != MessageBoxResult.OK) return;
 
-            ProfileService.CreateBackup(AppSettings.SettingsPath);
-            imported.Save();
+            await Task.Run(() =>
+            {
+                ProfileService.CreateBackup(AppSettings.SettingsPath);
+                imported.Save();
+            });
             ProfileImported = true;
+            if (_closed) return;
             DialogResult = false;
         }
         catch (Exception ex)
         {
+            AppLog.Error("Profile import failed", ex);
+            if (_closed) return;
             MessageBox.Show(this, Localizer.Instance.Format("Settings_ImportProfileError", ex.Message),
                 "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _profileBusy = false;
         }
     }
 
@@ -301,7 +329,7 @@ public partial class SettingsWindow : Window
         S3PublicUrlBox.Text = settings.S3PublicBaseUrl;
 
         PrintScreenToggle.IsChecked = settings.UsePrintScreenKey;
-        StartupToggle.IsChecked = _startup.IsEnabled(_startup.BuildCommand());
+        StartupToggle.IsChecked = settings.RunAtStartup;
 
         // Live preview of language and theme choice while editing settings.
         LangSystem.Checked += (_, _) => PreviewLanguage(Localizer.SystemPreference);
@@ -326,6 +354,7 @@ public partial class SettingsWindow : Window
         CleanWindowTitlesToggle.Unchecked += (_, _) => UpdateTitlePreview();
         foreach (var dRadio in new[] { Delay0, Delay1, Delay2, Delay3, Delay5, Delay10 })
             dRadio.Checked += (_, _) => _pendingDelayMillisecondsOverride = null;
+        Closed += (_, _) => _closed = true;
         ComputeLibraryUsage();
 
         UpdatePrintScreenUi();
@@ -792,6 +821,7 @@ public partial class SettingsWindow : Window
         settings.S3KeyPrefix = S3PrefixBox.Text.Trim();
         settings.S3PublicBaseUrl = S3PublicUrlBox.Text.Trim();
 
+        settings.RunAtStartup = RunAtStartup ?? (StartupToggle.IsChecked == true);
         if (RunAtStartup.HasValue)
         {
             try { _startup.SetEnabled(RunAtStartup.Value); }
@@ -1296,26 +1326,38 @@ public partial class SettingsWindow : Window
         TitlePreviewResultText.Text = $"\"{cleanTitle}\"  →  {result}";
     }
 
-    private void ComputeLibraryUsage()
+    private void ComputeLibraryUsage() => _ = ComputeLibraryUsageAsync();
+
+    private async Task ComputeLibraryUsageAsync()
     {
         try
         {
             string libDir = Path.Combine(AppSettings.DataDirectory, "Library");
-            long bytes = 0;
-            int count = 0;
-            if (Directory.Exists(libDir))
+            (long Bytes, int Count, int Skipped) usage = await Task.Run(() =>
             {
-                foreach (string f in Directory.EnumerateFiles(libDir, "*.*", SearchOption.TopDirectoryOnly))
+                long bytes = 0;
+                int count = 0;
+                int skipped = 0;
+                if (Directory.Exists(libDir))
                 {
-                    try { bytes += new FileInfo(f).Length; count++; } catch { }
+                    foreach (string f in Directory.EnumerateFiles(libDir, "*.*", SearchOption.TopDirectoryOnly))
+                    {
+                        try { bytes += new FileInfo(f).Length; count++; }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { skipped++; }
+                    }
                 }
-            }
-            double mb = bytes / (1024.0 * 1024.0);
-            LibraryDiskUsageText.Text = Localizer.Instance.Format("Settings_LibraryUsageFmt", count, mb.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture));
+                return (bytes, count, skipped);
+            });
+            if (usage.Skipped > 0)
+                AppLog.Warn($"Library disk usage skipped {usage.Skipped} unreadable file(s).");
+            if (_closed) return;
+            double mb = usage.Bytes / (1024.0 * 1024.0);
+            LibraryDiskUsageText.Text = Localizer.Instance.Format("Settings_LibraryUsageFmt", usage.Count, mb.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture));
         }
-        catch
+        catch (Exception ex)
         {
-            LibraryDiskUsageText.Text = "";
+            AppLog.Warn("Could not compute Library disk usage", ex);
+            if (!_closed) LibraryDiskUsageText.Text = "";
         }
     }
 

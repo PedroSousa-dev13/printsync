@@ -5,6 +5,7 @@ using PrintSync.Services;
 using PrintSync.Services.Capture;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Editor;
+using PrintSync.Services.Localization;
 using PrintSync.Services.Ocr;
 
 namespace PrintSync.Tests;
@@ -298,7 +299,7 @@ public sealed class M17RecipesV2Tests
         };
         RecipeRunResult failed = await RecipePipelineRunner.RunAsync(strict, deps);
         Assert.False(failed.Success);
-        Assert.Contains("No sensitive text", failed.Error);
+        Assert.Contains(Localizer.Instance.Get("Recipe_Error_NoRedactionMatches"), failed.Error);
     }
 
     [Fact]

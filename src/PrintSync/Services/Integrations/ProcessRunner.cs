@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using PrintSync.Services.Localization;
+using PrintSync.Services.Logging;
 
 namespace PrintSync.Services.Integrations;
 
@@ -44,7 +46,7 @@ public sealed class ProcessRunner : IProcessRunner
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!request.AllowShellInterpreters && IsShellInterpreter(request.ExecutablePath))
-            throw new InvalidOperationException("Shell interpreters (cmd, PowerShell, etc.) are blocked by default for security.");
+            throw new InvalidOperationException(Localizer.Instance.Get("Error_ShellInterpreterBlocked"));
 
         bool canRedirect = request.RedirectOutput && request.WaitForExit && !request.UseShellExecute;
         var psi = new ProcessStartInfo
@@ -61,7 +63,7 @@ public sealed class ProcessRunner : IProcessRunner
         foreach (string arg in request.Arguments) psi.ArgumentList.Add(arg);
 
         using var process = new Process { StartInfo = psi, EnableRaisingEvents = request.WaitForExit };
-        if (!process.Start()) throw new InvalidOperationException($"Failed to start '{request.ExecutablePath}'.");
+        if (!process.Start()) throw new InvalidOperationException(Localizer.Instance.Format("Error_ProcessStartFailed", request.ExecutablePath));
         if (!request.WaitForExit) return new ProcessRunResult(0, "", "", TimedOut: false);
 
         Task<string> stdoutTask = canRedirect ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
@@ -96,7 +98,8 @@ public sealed class ProcessRunner : IProcessRunner
 
     private static void TryKill(Process process)
     {
-        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (Exception ex) { AppLog.Warn($"Could not terminate timed-out process {process.Id}: {ex.Message}"); }
     }
 
     private static async Task DrainQuietlyAsync(Task<string> stdoutTask, Task<string> stderrTask)

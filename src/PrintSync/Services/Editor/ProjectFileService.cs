@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Editor;
 
@@ -59,7 +60,7 @@ public static class ProjectFileService
         ValidateData(data, width, height);
 
         string fullPath = Path.GetFullPath(path);
-        string directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("The project path has no parent directory.");
+        string directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException(Localizer.Instance.Get("Project_Error_NoParentDirectory"));
         Directory.CreateDirectory(directory);
         string tempPath = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
@@ -71,10 +72,10 @@ public static class ProjectFileService
                 foreach (string key in data.Images.Keys)
                 {
                     if (!Guid.TryParse(key, out Guid imageId))
-                        throw new InvalidDataException("An embedded image has an invalid image key.");
+                        throw new InvalidDataException(Localizer.Instance.Get("Project_Error_InvalidImageKey"));
                     string imageFileKey = imageId.ToString("D");
                     if (imageKeyMap.Values.Contains(imageFileKey, StringComparer.Ordinal))
-                        throw new InvalidDataException("The project contains duplicate embedded image identifiers.");
+                        throw new InvalidDataException(Localizer.Instance.Get("Project_Error_DuplicateImageId"));
                     imageKeyMap.Add(key, imageFileKey);
                 }
 
@@ -87,7 +88,7 @@ public static class ProjectFileService
                     {
                         if (annotation.Kind != AnnotationKind.Image) return annotation with { ImageKey = null };
                         if (annotation.ImageKey is null || !imageKeyMap.TryGetValue(annotation.ImageKey, out string? mappedKey))
-                            throw new InvalidDataException("An image annotation refers to a missing image.");
+                            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_MissingAnnotationImage"));
                         return annotation with { ImageKey = mappedKey };
                     }).ToList()
                 };
@@ -96,7 +97,7 @@ public static class ProjectFileService
                     .Select(annotation => annotation.ImageKey!)
                     .ToHashSet(StringComparer.Ordinal);
                 if (imageKeyMap.Values.Any(key => !usedImageFileKeys.Contains(key)))
-                    throw new InvalidDataException("The project contains an unused embedded image.");
+                    throw new InvalidDataException(Localizer.Instance.Get("Project_Error_UnusedImage"));
 
                 WriteEntry(archive, "project.json", JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions));
                 WriteEntry(archive, "base.png", data.BasePng);
@@ -106,7 +107,7 @@ public static class ProjectFileService
 
             var fileInfo = new FileInfo(tempPath);
             if (fileInfo.Length > MaxArchiveBytes)
-                throw new InvalidDataException("The project is larger than the 150 MB limit.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_ArchiveTooLarge"));
             File.Move(tempPath, fullPath, overwrite: true);
         }
         finally
@@ -119,9 +120,9 @@ public static class ProjectFileService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var archiveInfo = new FileInfo(path);
-        if (!archiveInfo.Exists) throw new FileNotFoundException("The project file was not found.", path);
+        if (!archiveInfo.Exists) throw new FileNotFoundException(Localizer.Instance.Get("Project_Error_NotFound"), path);
         if (archiveInfo.Length > MaxArchiveBytes)
-            throw new InvalidDataException("The project file is larger than the 150 MB limit.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_FileTooLarge"));
 
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: false);
@@ -131,34 +132,34 @@ public static class ProjectFileService
         {
             string name = entry.FullName;
             if (name != "project.json" && name != "base.png" && !IsImageEntryName(name))
-                throw new InvalidDataException("The project contains an unsupported file entry.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_UnsupportedEntry"));
             if (!entries.TryAdd(name, entry))
-                throw new InvalidDataException("The project contains duplicate file entries.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_DuplicateEntry"));
             if (entry.Length < 0 || entry.Length > MaxEntryBytes)
-                throw new InvalidDataException("A project entry exceeds the 50 MB limit.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EntryTooLarge"));
             expandedSize = checked(expandedSize + entry.Length);
             if (expandedSize > MaxExpandedBytes)
-                throw new InvalidDataException("The expanded project exceeds the 200 MB limit.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_ExpandedTooLarge"));
         }
 
         if (!entries.TryGetValue("project.json", out ZipArchiveEntry? manifestEntry)
             || !entries.TryGetValue("base.png", out ZipArchiveEntry? baseEntry))
-            throw new InvalidDataException("The project is missing its manifest or base image.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_MissingManifestOrBase"));
 
         byte[] manifestBytes = ReadEntry(manifestEntry);
         ProjectManifest manifest;
         try
         {
             manifest = JsonSerializer.Deserialize<ProjectManifest>(manifestBytes, JsonOptions)
-                ?? throw new InvalidDataException("The project manifest is empty.");
+                ?? throw new InvalidDataException(Localizer.Instance.Get("Project_Error_ManifestEmpty"));
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("The project manifest is invalid.", ex);
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_ManifestInvalid"), ex);
         }
 
         if (!string.Equals(manifest.Format, FormatId, StringComparison.Ordinal) || manifest.Version != CurrentVersion)
-            throw new InvalidDataException("This PrintSync project version is not supported.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_UnsupportedVersion"));
 
         byte[] basePng = ReadEntry(baseEntry);
         ValidateDimensions(manifest.Width, manifest.Height);
@@ -166,21 +167,21 @@ public static class ProjectFileService
         using (var bitmap = new Bitmap(stream))
         {
             if (bitmap.Width != manifest.Width || bitmap.Height != manifest.Height)
-                throw new InvalidDataException("The base image dimensions do not match the project manifest.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_BaseDimensionsMismatch"));
         }
 
         List<Annotation> annotations = manifest.Annotations ?? [];
         if (annotations.Count > MaxAnnotations)
-            throw new InvalidDataException("The project contains too many annotations.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_TooManyAnnotations"));
         int pointCount = 0;
         foreach (Annotation annotation in annotations)
         {
-            if (annotation is null) throw new InvalidDataException("The project contains an empty annotation entry.");
+            if (annotation is null) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EmptyAnnotation"));
             if (!Enum.IsDefined(annotation.Kind))
-                throw new InvalidDataException("The project contains an unsupported annotation type.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_UnsupportedAnnotation"));
             pointCount = checked(pointCount + (annotation.Points?.Count ?? 0));
             if (pointCount > MaxPoints)
-                throw new InvalidDataException("The project contains too many drawing points.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_TooManyPoints"));
         }
 
         var images = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -189,11 +190,11 @@ public static class ProjectFileService
             if (!name.StartsWith("images/", StringComparison.Ordinal)) continue;
             string imageKey = Path.GetFileNameWithoutExtension(name[("images/".Length)..]);
             if (!Guid.TryParseExact(imageKey, "D", out Guid imageId))
-                throw new InvalidDataException("An embedded image has an invalid name.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_InvalidImageName"));
             byte[] imagePng = ReadEntry(entry);
             ValidatePngDimensions(imagePng);
             if (!images.TryAdd(imageId.ToString("D"), imagePng))
-                throw new InvalidDataException("The project contains duplicate embedded image identifiers.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_DuplicateImageId"));
         }
 
         annotations = annotations.Select(annotation =>
@@ -209,11 +210,11 @@ public static class ProjectFileService
         {
             if (annotation.ImageKey is null || !Guid.TryParse(annotation.ImageKey, out Guid imageId)
                 || !images.ContainsKey(imageId.ToString("D")))
-                throw new InvalidDataException("An image annotation refers to a missing image.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_MissingAnnotationImage"));
             referencedImageKeys.Add(imageId.ToString("D"));
         }
         if (images.Keys.Any(key => !referencedImageKeys.Contains(key)))
-            throw new InvalidDataException("The project contains an unused embedded image.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_UnusedImage"));
 
         var data = new EditorProjectData(basePng, annotations, images, manifest.RenderedPngHash);
         ValidateData(data, manifest.Width, manifest.Height);
@@ -255,7 +256,7 @@ public static class ProjectFileService
     public static string PreserveUnmatchedSidecar(string path)
     {
         string fullPath = Path.GetFullPath(path);
-        string directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("The project path has no parent directory.");
+        string directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException(Localizer.Instance.Get("Project_Error_NoParentDirectory"));
         string recoveryDirectory = Path.Combine(directory, "Recovered");
         Directory.CreateDirectory(recoveryDirectory);
         string stem = Path.GetFileNameWithoutExtension(fullPath);
@@ -301,40 +302,40 @@ public static class ProjectFileService
     private static void ValidateData(EditorProjectData data, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (data.BasePng is null || data.BasePng.Length == 0) throw new InvalidDataException("The project base image is empty.");
-        if (data.BasePng.LongLength > MaxEntryBytes) throw new InvalidDataException("The base image exceeds the 50 MB limit.");
+        if (data.BasePng is null || data.BasePng.Length == 0) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_BaseImageEmpty"));
+        if (data.BasePng.LongLength > MaxEntryBytes) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_BaseImageTooLarge"));
         ValidateDimensions(width, height);
         ValidatePngDimensions(data.BasePng, width, height);
         if (data.Annotations is null || data.Annotations.Count > MaxAnnotations)
-            throw new InvalidDataException("The project contains too many annotations.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_TooManyAnnotations"));
         if (data.Images is null || data.Images.Count > MaxAnnotations)
-            throw new InvalidDataException("The project contains too many embedded images.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_TooManyImages"));
         if (data.RenderedPngHash is not null && (data.RenderedPngHash.Length != 64 || !data.RenderedPngHash.All(Uri.IsHexDigit)))
-            throw new InvalidDataException("The project contains an invalid image fingerprint.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_InvalidFingerprint"));
 
         int points = 0;
         foreach (Annotation annotation in data.Annotations)
         {
-            if (!Enum.IsDefined(annotation.Kind)) throw new InvalidDataException("The project contains an unsupported annotation type.");
+            if (!Enum.IsDefined(annotation.Kind)) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_UnsupportedAnnotation"));
             points = checked(points + (annotation.Points?.Count ?? 0));
-            if (points > MaxPoints) throw new InvalidDataException("The project contains too many drawing points.");
+            if (points > MaxPoints) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_TooManyPoints"));
         }
         long total = data.BasePng.LongLength;
         foreach ((string key, byte[] png) in data.Images)
         {
-            if (!Guid.TryParse(key, out _)) throw new InvalidDataException("An embedded image has an invalid image key.");
+            if (!Guid.TryParse(key, out _)) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_InvalidImageKey"));
             if (png is null || png.Length == 0 || png.LongLength > MaxEntryBytes)
-                throw new InvalidDataException("An embedded image is empty or exceeds the 50 MB limit.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EmbeddedImageSize"));
             ValidatePngDimensions(png);
             total = checked(total + png.LongLength);
         }
-        if (total > MaxExpandedBytes) throw new InvalidDataException("The expanded project exceeds the 200 MB limit.");
+        if (total > MaxExpandedBytes) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_ExpandedTooLarge"));
     }
 
     private static void ValidateDimensions(int width, int height)
     {
         if (width is < 1 or > MaxDimension || height is < 1 or > MaxDimension || (long)width * height > MaxPixels)
-            throw new InvalidDataException("The project image dimensions are outside the supported range.");
+            throw new InvalidDataException(Localizer.Instance.Get("Project_Error_DimensionsOutOfRange"));
     }
 
     private static void ValidatePngDimensions(byte[] png, int? expectedWidth = null, int? expectedHeight = null)
@@ -346,10 +347,10 @@ public static class ProjectFileService
             ValidateDimensions(bitmap.Width, bitmap.Height);
             if ((expectedWidth is not null && bitmap.Width != expectedWidth)
                 || (expectedHeight is not null && bitmap.Height != expectedHeight))
-                throw new InvalidDataException("A PNG image does not match the project dimensions.");
+                throw new InvalidDataException(Localizer.Instance.Get("Project_Error_PngDimensionsMismatch"));
         }
         catch (InvalidDataException) { throw; }
-        catch (Exception ex) { throw new InvalidDataException("A project image is not a valid PNG image.", ex); }
+        catch (Exception ex) { throw new InvalidDataException(Localizer.Instance.Get("Project_Error_InvalidPng"), ex); }
     }
 
     private static bool IsImageEntryName(string name)
@@ -361,7 +362,7 @@ public static class ProjectFileService
 
     private static void WriteEntry(ZipArchive archive, string name, byte[] bytes)
     {
-        if (bytes.LongLength > MaxEntryBytes) throw new InvalidDataException("A project entry exceeds the 50 MB limit.");
+        if (bytes.LongLength > MaxEntryBytes) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EntryTooLarge"));
         ZipArchiveEntry entry = archive.CreateEntry(name, CompressionLevel.Optimal);
         using Stream output = entry.Open();
         output.Write(bytes, 0, bytes.Length);
@@ -369,7 +370,7 @@ public static class ProjectFileService
 
     private static byte[] ReadEntry(ZipArchiveEntry entry)
     {
-        if (entry.Length < 0 || entry.Length > MaxEntryBytes) throw new InvalidDataException("A project entry exceeds the 50 MB limit.");
+        if (entry.Length < 0 || entry.Length > MaxEntryBytes) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EntryTooLarge"));
         using Stream input = entry.Open();
         using var output = new MemoryStream((int)Math.Min(entry.Length, int.MaxValue));
         byte[] buffer = new byte[81920];
@@ -379,10 +380,10 @@ public static class ProjectFileService
             int read = input.Read(buffer, 0, buffer.Length);
             if (read == 0) break;
             total = checked(total + read);
-            if (total > MaxEntryBytes) throw new InvalidDataException("A project entry exceeds the 50 MB limit.");
+            if (total > MaxEntryBytes) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EntryTooLarge"));
             output.Write(buffer, 0, read);
         }
-        if (total != entry.Length) throw new InvalidDataException("A project entry has an invalid size.");
+        if (total != entry.Length) throw new InvalidDataException(Localizer.Instance.Get("Project_Error_EntrySizeMismatch"));
         return output.ToArray();
     }
 }

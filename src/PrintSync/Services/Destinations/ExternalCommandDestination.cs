@@ -60,10 +60,11 @@ public static class ExternalCommandOutcomeProcessor
             DateTime cutoff = DateTime.UtcNow - (maxAge ?? TimeSpan.FromHours(24));
             foreach (string file in Directory.EnumerateFiles(directory, "cmd-*.png", SearchOption.TopDirectoryOnly).Take(200))
             {
-                try { if (File.GetLastWriteTimeUtc(file) < cutoff) File.Delete(file); } catch { }
+                try { if (File.GetLastWriteTimeUtc(file) < cutoff) File.Delete(file); }
+                catch (Exception ex) { AppLog.Warn($"Could not delete old external-command temp file '{file}': {ex.Message}"); }
             }
         }
-        catch { }
+        catch (Exception ex) { AppLog.Warn($"Could not clean up external-command temp directory '{directory}': {ex.Message}"); }
     }
 }
 

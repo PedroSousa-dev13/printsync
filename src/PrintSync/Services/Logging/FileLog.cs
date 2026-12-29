@@ -10,6 +10,7 @@ namespace PrintSync.Services.Logging;
 /// </summary>
 public sealed class FileLog : IDisposable
 {
+    private const int MaxReadTailBytes = 8 * 1024 * 1024;
     private readonly string _directory;
     private readonly int _maxDays;
     private readonly object _gate = new();
@@ -54,6 +55,9 @@ public sealed class FileLog : IDisposable
 
     public List<string> ReadRecentLines(int count, string? contains = null)
     {
+        if (count <= 0) return new List<string>();
+
+        string? todayFile;
         lock (_gate)
         {
             if (_disposed) return new List<string>();
@@ -61,30 +65,50 @@ public sealed class FileLog : IDisposable
             {
                 EnsureWriterForToday();
                 _writer?.Flush();
-
-                var lines = new List<string>();
-                string todayFile = FilePathFor(DateTime.Now);
-                if (File.Exists(todayFile))
-                {
-                    using var fs = new FileStream(todayFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    using var reader = new StreamReader(fs, Encoding.UTF8);
-                    string? line;
-                    while ((line = reader.ReadLine()) is not null)
-                    {
-                        if (string.IsNullOrWhiteSpace(contains) ||
-                            line.Contains(contains, StringComparison.OrdinalIgnoreCase))
-                        {
-                            lines.Add(line);
-                        }
-                    }
-                }
-                if (lines.Count > count) lines.RemoveRange(0, lines.Count - count);
-                return lines;
+                todayFile = FilePathFor(_currentDate);
             }
             catch
             {
                 return new List<string>();
             }
+        }
+
+        try
+        {
+            if (!File.Exists(todayFile)) return new List<string>();
+            using var fs = new FileStream(todayFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            bool discardFirstLine = false;
+            if (fs.Length > MaxReadTailBytes)
+            {
+                long start = fs.Length - MaxReadTailBytes;
+                if (start > 0)
+                {
+                    fs.Seek(start - 1, SeekOrigin.Begin);
+                    int previous = fs.ReadByte();
+                    discardFirstLine = previous != '\n' && previous != '\r';
+                }
+                fs.Seek(start, SeekOrigin.Begin);
+            }
+
+            using var reader = new StreamReader(fs, Encoding.UTF8);
+            if (discardFirstLine) reader.ReadLine();
+
+            var lines = new Queue<string>();
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (string.IsNullOrWhiteSpace(contains) ||
+                    line.Contains(contains, StringComparison.OrdinalIgnoreCase))
+                {
+                    lines.Enqueue(line);
+                    if (lines.Count > count) lines.Dequeue();
+                }
+            }
+            return new List<string>(lines);
+        }
+        catch
+        {
+            return new List<string>();
         }
     }
 

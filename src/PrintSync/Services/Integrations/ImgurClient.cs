@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using PrintSync.Services.Export;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Integrations;
 
@@ -44,7 +45,7 @@ public sealed class ImgurClient
     public async Task<ImgurUploadResult> UploadAsync(UploadRequest request, ImgurConfig config,
         bool usePageLink = false, string? title = null, string? name = null, CancellationToken ct = default)
     {
-        Uri uri = RequireUri(config.ApiBaseUrl + "/image", "Imgur API URL");
+        Uri uri = RequireUri(config.ApiBaseUrl + "/image", Localizer.Instance.Get("Imgur_LabelApiUrl"));
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(request.Data);
         file.Headers.ContentType = new MediaTypeHeaderValue(request.MimeType);
@@ -60,13 +61,14 @@ public sealed class ImgurClient
         using JsonDocument doc = ParseJson(body);
         JsonElement root = doc.RootElement;
         if (!response.IsSuccessStatusCode || !GetBool(root, "success"))
-            throw new InvalidOperationException($"Imgur upload failed ({(int)response.StatusCode}): {ExtractError(root, body)}");
+            throw new InvalidOperationException(Localizer.Instance.Format(
+                "Imgur_Error_UploadFailed", (int)response.StatusCode, ExtractError(root, body)));
 
         JsonElement data = GetObject(root, "data");
         string direct = GetString(data, "link") ?? "";
         string id = GetString(data, "id") ?? "";
         string deleteHash = GetString(data, "deletehash") ?? "";
-        if (string.IsNullOrWhiteSpace(direct)) throw new InvalidOperationException("Imgur response did not include an image link.");
+        if (string.IsNullOrWhiteSpace(direct)) throw new InvalidOperationException(Localizer.Instance.Get("Imgur_Error_NoLink"));
         string page = !string.IsNullOrWhiteSpace(id) ? $"https://imgur.com/{Uri.EscapeDataString(id)}" : direct;
         return new ImgurUploadResult(usePageLink ? page : direct, direct, id, deleteHash);
     }
@@ -75,7 +77,8 @@ public sealed class ImgurClient
     public async Task<bool> DeleteAsync(string deleteHashOrId, ImgurConfig config, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(deleteHashOrId)) return true;
-        Uri uri = RequireUri(config.ApiBaseUrl + "/image/" + Uri.EscapeDataString(deleteHashOrId.Trim()), "Imgur API URL");
+        Uri uri = RequireUri(config.ApiBaseUrl + "/image/" + Uri.EscapeDataString(deleteHashOrId.Trim()),
+            Localizer.Instance.Get("Imgur_LabelApiUrl"));
         using var message = new HttpRequestMessage(HttpMethod.Delete, uri);
         AddAuthorization(message, config);
         using HttpResponseMessage response = await _http.SendAsync(message, ct);
@@ -86,7 +89,8 @@ public sealed class ImgurClient
             string error = "";
             try { using JsonDocument d = ParseJson(body); error = ExtractError(d.RootElement, body); }
             catch { error = body.Length > 200 ? body[..200] : body; }
-            throw new InvalidOperationException($"Imgur delete failed ({(int)response.StatusCode}): {error}");
+            throw new InvalidOperationException(Localizer.Instance.Format(
+                "Imgur_Error_DeleteFailed", (int)response.StatusCode, error));
         }
         return true;
     }
@@ -98,13 +102,13 @@ public sealed class ImgurClient
         else if (!string.IsNullOrWhiteSpace(config.ClientId))
             message.Headers.TryAddWithoutValidation("Authorization", "Client-ID " + config.ClientId.Trim());
         else
-            throw new InvalidOperationException("Configure an Imgur Client-ID or OAuth token first.");
+            throw new InvalidOperationException(Localizer.Instance.Get("Imgur_Error_NotConfigured"));
     }
 
     private static JsonDocument ParseJson(string body)
     {
         try { return JsonDocument.Parse(body); }
-        catch (JsonException) { throw new InvalidOperationException("Imgur returned an invalid response."); }
+        catch (JsonException) { throw new InvalidOperationException(Localizer.Instance.Get("Imgur_Error_InvalidResponse")); }
     }
 
     private static JsonElement GetObject(JsonElement element, string name) =>
@@ -130,7 +134,7 @@ public sealed class ImgurClient
     private static Uri RequireUri(string raw, string label)
     {
         if (!Uri.TryCreate(raw, UriKind.Absolute, out Uri? uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw new InvalidOperationException($"{label} must be an absolute http(s) URL.");
+            throw new InvalidOperationException(Localizer.Instance.Format("Error_UrlMustBeHttp", label));
         return uri;
     }
 }

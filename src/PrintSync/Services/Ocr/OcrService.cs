@@ -1,3 +1,5 @@
+using PrintSync.Services.Localization;
+
 namespace PrintSync.Services.Ocr;
 
 /// <summary>
@@ -60,7 +62,8 @@ public sealed class OcrService : IDisposable
                 }
             }
 
-            throw new InvalidOperationException("OCR failed. " + string.Join(" | ", errors));
+            throw new InvalidOperationException(
+                Localizer.Instance.Format("Error_OcrProvidersFailed", string.Join(" | ", errors)));
         }
         finally
         {

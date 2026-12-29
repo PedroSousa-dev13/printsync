@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Editor;
 
@@ -157,7 +158,7 @@ public static class EditorImageTransforms
     {
         if (width is < 1 or > MaxCanvasDimension || height is < 1 or > MaxCanvasDimension
             || (long)width * height > MaxCanvasPixels)
-            throw new InvalidOperationException("The image effect would make the canvas too large.");
+            throw new InvalidOperationException(Localizer.Instance.Get("Editor_Error_EffectCanvasTooLarge"));
         return new Bitmap(width, height, PixelFormat.Format32bppArgb);
     }
 }

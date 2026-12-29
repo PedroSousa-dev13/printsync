@@ -387,12 +387,12 @@ public partial class EditorWindow : Window
 
     // ----- Persistence: Save (non-closing), Apply (close with PNG), Close -----
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
         CommitInlineText();
         EndArrowBurst();
         if (_doc.InTransaction) _doc.CommitTransaction();
-        PersistCurrentToSessionOrDefault(closeAfter: false);
+        await PersistCurrentToSessionOrDefaultAsync(closeAfter: false);
     }
 
     private void SaveProject_Click(object sender, RoutedEventArgs e)
@@ -452,9 +452,13 @@ public partial class EditorWindow : Window
         }
     }
 
+    private bool _saveInProgress;
+
     /// <summary>Returns true when a Save succeeded (or produced an EditedPng fallback for non-Library editors).</summary>
-    private bool PersistCurrentToSessionOrDefault(bool closeAfter)
+    private async Task<bool> PersistCurrentToSessionOrDefaultAsync(bool closeAfter)
     {
+        if (_saveInProgress) return false;
+        _saveInProgress = true;
         try
         {
             using DrawingBitmap bmp = _doc.Render();
@@ -504,8 +508,8 @@ public partial class EditorWindow : Window
                     ? QualityPromptHelper.ApplyInteractiveQuality(_settings, fmt, this)
                     : new ImageEncodeOptions();
                 if (encodeOptions is null) return false;
-                byte[] bytes = ImageEncoder.Encode(png, fmt, encodeOptions, new PrintSync.Services.Integrations.ProcessRunner());
-                File.WriteAllBytes(path, bytes);
+                byte[] bytes = await ImageEncoder.EncodeAsync(png, fmt, encodeOptions, new PrintSync.Services.Integrations.ProcessRunner());
+                await File.WriteAllBytesAsync(path, bytes);
                 _doc.MarkClean();
                 EditorStatusText.Text = Localizer.Instance.Format("Editor_SavedFileStatus", IoPath.GetFileName(dlg.FileName));
             }
@@ -519,6 +523,10 @@ public partial class EditorWindow : Window
             EditorStatusText.Text = ex.Message;
             MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
+        }
+        finally
+        {
+            _saveInProgress = false;
         }
     }
 
@@ -542,16 +550,16 @@ public partial class EditorWindow : Window
         MaximizeWindowButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
     }
 
-    private void Apply_Click(object sender, RoutedEventArgs e) => ApplyAndClose();
+    private async void Apply_Click(object sender, RoutedEventArgs e) => await ApplyAndCloseAsync();
 
-    private void ApplyAndClose()
+    private async Task ApplyAndCloseAsync()
     {
         CommitInlineText();
         EndArrowBurst();
         if (_doc.InTransaction) _doc.CommitTransaction();
         if (_session is not null)
         {
-            if (!PersistCurrentToSessionOrDefault(closeAfter: true)) return;
+            if (!await PersistCurrentToSessionOrDefaultAsync(closeAfter: true)) return;
         }
         else
         {
@@ -577,7 +585,7 @@ public partial class EditorWindow : Window
         if (!_confirmingClose) ConfirmCloseIfDirty();
     }
 
-    private void ConfirmCloseIfDirty()
+    private async void ConfirmCloseIfDirty()
     {
         if (_inlineActive)
         {
@@ -610,13 +618,13 @@ public partial class EditorWindow : Window
                 // Library sessions persist in place and close; standalone sessions return PNG via DialogResult.
                 if (_session is not null || _sourceRecordForSave is not null)
                 {
-                    if (!PersistCurrentToSessionOrDefault(closeAfter: true)) return;
+                    if (!await PersistCurrentToSessionOrDefaultAsync(closeAfter: true)) return;
                     _allowClose = true;
                     DialogResult = true;
                 }
                 else
                 {
-                    ApplyAndClose();
+                    await ApplyAndCloseAsync();
                 }
             }
             else if (choice == MessageBoxResult.No)
@@ -727,6 +735,52 @@ public partial class EditorWindow : Window
             AppLog.Error("Automatic text redaction failed", ex);
             EditorStatusText.Text = ex.Message;
             MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private bool _copyingText;
+
+    private async void CopyText_Click(object sender, RoutedEventArgs e)
+    {
+        if (_copyingText) return;
+        _copyingText = true;
+        CommitInlineText();
+        EndArrowBurst();
+        CancelActiveGesture(commitInstead: true);
+        try
+        {
+            byte[] png;
+            using (DrawingBitmap bmp = _doc.Render())
+                png = ScreenCapture.ToPng(bmp);
+
+            BitmapSource source = ScreenCapture.FromPng(png);
+            var overlay = new TextAreaSelectWindow(source, this);
+            if (overlay.ShowDialog() != true || overlay.SelectedRect is not DrawingRect selected)
+                return;
+
+            OcrService ocr = _destDeps?.Ocr ?? (_localOcr ??= OcrService.CreateDefault());
+            EditorStatusText.Text = Localizer.Instance.Get("Status_OcrReading");
+            OcrResult result = await TextAreaSelection.RecognizeAreaAsync(ocr, png, selected);
+            string text = result.Text.Trim();
+            if (text.Length == 0)
+            {
+                EditorStatusText.Text = Localizer.Instance.Format("Status_OcrNoText", result.ProviderName);
+                return;
+            }
+
+            bool copied = await ClipboardHelper.CopyTextAsync(text);
+            EditorStatusText.Text = copied
+                ? Localizer.Instance.Format("Status_OcrCopied", text.Length, result.ProviderName, "")
+                : Localizer.Instance.Format("Status_OcrCopyBusy", result.ProviderName, "");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Editor copy text failed", ex);
+            EditorStatusText.Text = Localizer.Instance.Format("Status_OcrFailed", ex.Message);
+        }
+        finally
+        {
+            _copyingText = false;
         }
     }
 
@@ -2651,7 +2705,7 @@ public partial class EditorWindow : Window
         {
             CommitInlineText();
             EndArrowBurst();
-            PersistCurrentToSessionOrDefault(closeAfter: false);
+            _ = PersistCurrentToSessionOrDefaultAsync(closeAfter: false);
             e.Handled = true;
             return;
         }

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Integrations.Com;
 
@@ -20,7 +21,7 @@ public static class ComAppFactory
     public static object GetOrCreate(string progId, bool makeVisible = true)
     {
         Type? type = Type.GetTypeFromProgID(progId, throwOnError: false)
-            ?? throw new InvalidOperationException($"Office application '{progId}' is not installed.");
+            ?? throw new InvalidOperationException(Localizer.Instance.Format("Error_OfficeAppNotInstalled", progId));
         object app;
         try
         {

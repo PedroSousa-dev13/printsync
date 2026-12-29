@@ -1,5 +1,6 @@
 using System.IO;
 using Microsoft.Data.Sqlite;
+using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
 
 namespace PrintSync.Services;
@@ -55,7 +56,8 @@ public sealed class HistoryStore
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, "history.db"),
-            Pooling = false
+            Pooling = false,
+            DefaultTimeout = 5
         }.ToString();
         Initialize();
     }
@@ -64,12 +66,22 @@ public sealed class HistoryStore
     {
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
+        // Wait briefly instead of failing when the background OCR indexer and the UI write at the same time.
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;";
+        pragma.ExecuteNonQuery();
         return conn;
     }
 
     private void Initialize()
     {
         using var conn = Open();
+        using (var wal = conn.CreateCommand())
+        {
+            // WAL lets the background OCR indexer write while the UI keeps reading the library.
+            wal.CommandText = "PRAGMA journal_mode=WAL;";
+            wal.ExecuteScalar();
+        }
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             CREATE TABLE IF NOT EXISTS captures (
@@ -266,7 +278,7 @@ public sealed class HistoryStore
             cmd.Parameters.AddWithValue("$title", title ?? "");
             cmd.Parameters.AddWithValue("$proc", processName ?? "");
             id = (long)(cmd.ExecuteScalar() ?? 0L);
-            if (id <= 0) throw new InvalidOperationException("Could not index the captured image.");
+            if (id <= 0) throw new InvalidOperationException(Localizer.Instance.Get("Error_HistoryIndexFailed"));
             transaction.Commit();
             indexed = true;
         }
@@ -418,7 +430,7 @@ public sealed class HistoryStore
 
             if (File.Exists(path))
             {
-                if (File.Exists(backupPath)) throw new IOException("The temporary backup name is already in use.");
+                if (File.Exists(backupPath)) throw new IOException(Localizer.Instance.Get("Error_HistoryBackupNameInUse"));
                 File.Replace(tmpPath, path, backupPath, ignoreMetadataErrors: true);
                 backupCreated = true;
             }
@@ -444,7 +456,7 @@ public sealed class HistoryStore
                 catch (Exception restoreException)
                 {
                     AppLog.Error($"Failed to restore the previous Library image; backup retained at '{backupPath}'", restoreException);
-                    throw new IOException($"Could not restore the previous image. Its backup is at '{backupPath}'.", ex);
+                    throw new IOException(Localizer.Instance.Format("Error_HistoryRestoreBackupFailed", backupPath), ex);
                 }
             }
             throw;
@@ -554,7 +566,8 @@ public sealed class HistoryStore
         TryDeleteFile(filePath);
         if (!string.IsNullOrWhiteSpace(filePath))
         {
-            try { TryDeleteFile(Path.ChangeExtension(filePath, ".psync")); } catch { }
+            try { TryDeleteFile(Path.ChangeExtension(filePath, ".psync")); }
+            catch (Exception ex) { AppLog.Warn($"Could not delete editable sidecar for '{filePath}': {ex.Message}"); }
         }
     }
 
@@ -564,9 +577,10 @@ public sealed class HistoryStore
         {
             if (!string.IsNullOrEmpty(path) && File.Exists(path)) File.Delete(path);
         }
-        catch
+        catch (Exception ex)
         {
             // A locked or already deleted file must not break history operations.
+            AppLog.Warn($"Could not delete Library file '{path}': {ex.Message}");
         }
     }
 }

@@ -1,3 +1,5 @@
+using PrintSync.Services.Localization;
+
 namespace PrintSync.Services.Video;
 
 /// <summary>
@@ -20,7 +22,7 @@ public static class AudioFormatConverter
     {
         ArgumentNullException.ThrowIfNull(raw);
         if (channels is < 1 or > 8 || bitsPerSample is not (16 or 32) || sampleRate <= 0 || targetSampleRate <= 0)
-            throw new ArgumentException("Unsupported audio format.");
+            throw new ArgumentException(Localizer.Instance.Get("Video_Error_UnsupportedAudioFormat"));
 
         int bytesPerSample = bitsPerSample / 8;
         int frameBytes = channels * bytesPerSample;
@@ -79,7 +81,7 @@ public static class AudioFormatConverter
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
-        if (a.Length != b.Length) throw new ArgumentException("Buffers must have equal length.");
+        if (a.Length != b.Length) throw new ArgumentException(Localizer.Instance.Get("Video_Error_BufferLengthMismatch"));
         byte[] result = new byte[a.Length];
         for (int i = 0; i < a.Length; i += 2)
         {

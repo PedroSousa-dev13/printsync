@@ -145,14 +145,15 @@ public partial class ImportGreenshotWindow : Window
             foreach (Process p in processes)
             {
                 try { if (!p.HasExited) anyAlive = true; }
-                catch { }
+                catch (Exception ex) { AppLog.Warn($"Could not query Greenshot PID {p.Id} state: {ex.Message}"); }
             }
             if (!anyAlive) break;
         }
 
         foreach (Process p in processes)
         {
-            try { p.Dispose(); } catch { }
+            try { p.Dispose(); }
+            catch (Exception ex) { AppLog.Warn($"Could not dispose Greenshot process handle: {ex.Message}"); }
         }
 
         if (anyAlive && GreenshotImportPreview.IsGreenshotRunning())

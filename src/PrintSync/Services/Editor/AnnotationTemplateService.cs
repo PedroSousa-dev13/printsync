@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
 using PrintSync.Services;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Editor;
 
@@ -172,18 +173,18 @@ public static class AnnotationTemplateService
         var images = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         long totalPixels = 0;
         foreach (string key in annotations.Where(a => a.Kind == AnnotationKind.Image)
-                     .Select(a => a.ImageKey ?? throw new InvalidDataException("An image annotation has no image."))
+                     .Select(a => a.ImageKey ?? throw new InvalidDataException(Localizer.Instance.Get("Template_Error_AnnotationMissingImage")))
                      .Distinct(StringComparer.Ordinal))
         {
-            if (images.Count >= MaxImages) throw new InvalidDataException("The template contains too many images.");
+            if (images.Count >= MaxImages) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_TooManyImages"));
             Bitmap bitmap = document.GetImageBitmap(key)
-                ?? throw new InvalidDataException("An image annotation refers to a missing image.");
+                ?? throw new InvalidDataException(Localizer.Instance.Get("Template_Error_AnnotationImageMissing"));
             totalPixels = checked(totalPixels + ValidateImageDimensions(bitmap.Width, bitmap.Height));
-            if (totalPixels > MaxTotalImagePixels) throw new InvalidDataException("The embedded images are too large.");
+            if (totalPixels > MaxTotalImagePixels) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImagesTooLarge"));
             using var imageStream = new MemoryStream();
             bitmap.Save(imageStream, ImageFormat.Png);
             if (imageStream.Length > MaxImageBytes)
-                throw new InvalidDataException("An embedded image exceeds the 25 MB limit.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImageTooLarge"));
             images.Add(key, imageStream.ToArray());
         }
         return SaveToDirectory(directory, name, document.Width, document.Height, annotations, images);
@@ -195,11 +196,11 @@ public static class AnnotationTemplateService
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentNullException.ThrowIfNull(images);
         string safeName = SanitizeName(name);
-        if (safeName.Length == 0) throw new InvalidDataException("Enter a name for the template.");
+        if (safeName.Length == 0) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_NameRequired"));
         if (referenceWidth is < 1 or > 20_000 || referenceHeight is < 1 or > 20_000)
-            throw new InvalidDataException("The reference image size is outside the supported range.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ReferenceSizeOutOfRange"));
         ValidateAnnotations(annotations);
-        if (images.Count > MaxImages) throw new InvalidDataException("The template contains too many images.");
+        if (images.Count > MaxImages) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_TooManyImages"));
 
         var mappedImages = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var imageKeys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -208,29 +209,29 @@ public static class AnnotationTemplateService
         foreach ((string key, byte[] png) in images)
         {
             if (!Guid.TryParse(key, out Guid imageId))
-                throw new InvalidDataException("An embedded image has an invalid image key.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_InvalidImageKey"));
             string canonicalKey = imageId.ToString("D");
             if (!mappedImages.TryAdd(canonicalKey, png))
-                throw new InvalidDataException("The template has duplicate image identifiers.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_DuplicateImageId"));
             imageKeys.Add(key, canonicalKey);
             imagePixels = checked(imagePixels + ValidatePngImage(png));
             expandedSize = checked(expandedSize + png.LongLength);
         }
         if (imagePixels > MaxTotalImagePixels || expandedSize > MaxExpandedBytes)
-            throw new InvalidDataException("The embedded images are too large.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImagesTooLarge"));
 
         List<Annotation> storedAnnotations = annotations.Select(annotation =>
         {
             if (annotation.Kind != AnnotationKind.Image)
                 return annotation with { Id = Guid.NewGuid(), ImageKey = null };
             if (annotation.ImageKey is null || !imageKeys.TryGetValue(annotation.ImageKey, out string? key))
-                throw new InvalidDataException("An image annotation refers to a missing image.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_AnnotationImageMissing"));
             return annotation with { Id = Guid.NewGuid(), ImageKey = key };
         }).ToList();
         var usedKeys = storedAnnotations.Where(a => a.Kind == AnnotationKind.Image)
             .Select(a => a.ImageKey!).ToHashSet(StringComparer.Ordinal);
         if (mappedImages.Keys.Any(key => !usedKeys.Contains(key)))
-            throw new InvalidDataException("The template contains an unused image.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_UnusedImage"));
 
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, safeName + Extension);
@@ -248,7 +249,7 @@ public static class AnnotationTemplateService
             };
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions);
             if (json.Length > MaxManifestBytes || expandedSize + json.LongLength > MaxExpandedBytes)
-                throw new InvalidDataException("The template contents are too large.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ContentsTooLarge"));
             using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
             {
@@ -257,7 +258,7 @@ public static class AnnotationTemplateService
                     WriteEntry(archive, $"images/{key}.png", png);
             }
             if (new FileInfo(tempPath).Length > MaxFileBytes)
-                throw new InvalidDataException("The template is larger than the 50 MB limit.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_FileTooLarge"));
             File.Move(tempPath, path, overwrite: true);
             return path;
         }
@@ -270,13 +271,13 @@ public static class AnnotationTemplateService
     public static AnnotationTemplateData Load(string path)
     {
         var info = new FileInfo(path);
-        if (!info.Exists) throw new FileNotFoundException("The annotation template was not found.", path);
-        if (info.Length > MaxFileBytes) throw new InvalidDataException("The template is larger than the 50 MB limit.");
+        if (!info.Exists) throw new FileNotFoundException(Localizer.Instance.Get("Template_Error_NotFound"), path);
+        if (info.Length > MaxFileBytes) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_FileTooLarge"));
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         if (archive.Entries.Count is < 1 or > MaxImages + 1)
-            throw new InvalidDataException("The template contains too many entries.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_TooManyEntries"));
 
         ZipArchiveEntry? manifestEntry = null;
         var imageEntries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
@@ -286,43 +287,43 @@ public static class AnnotationTemplateService
             int limit;
             if (entry.FullName == ManifestName)
             {
-                if (manifestEntry is not null) throw new InvalidDataException("The template has duplicate manifests.");
+                if (manifestEntry is not null) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_DuplicateManifest"));
                 manifestEntry = entry;
                 limit = MaxManifestBytes;
             }
             else if (TryGetImageKey(entry.FullName, out string? key))
             {
                 if (!imageEntries.TryAdd(key!, entry))
-                    throw new InvalidDataException("The template has duplicate image identifiers.");
+                    throw new InvalidDataException(Localizer.Instance.Get("Template_Error_DuplicateImageId"));
                 limit = MaxImageBytes;
             }
-            else throw new InvalidDataException("The template contains an unsupported file entry.");
+            else throw new InvalidDataException(Localizer.Instance.Get("Template_Error_UnsupportedEntry"));
 
             if (entry.Length < 0 || entry.Length > limit)
-                throw new InvalidDataException("A template entry is too large.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_EntryTooLarge"));
             expandedSize = checked(expandedSize + entry.Length);
             if (expandedSize > MaxExpandedBytes)
-                throw new InvalidDataException("The expanded template is too large.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ExpandedTooLarge"));
         }
-        if (manifestEntry is null) throw new InvalidDataException("The template manifest is missing.");
+        if (manifestEntry is null) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ManifestMissing"));
 
         TemplateManifest manifest;
         try
         {
             manifest = JsonSerializer.Deserialize<TemplateManifest>(ReadEntry(manifestEntry, MaxManifestBytes), JsonOptions)
-                ?? throw new InvalidDataException("The template manifest is empty.");
+                ?? throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ManifestEmpty"));
         }
-        catch (JsonException ex) { throw new InvalidDataException("The template manifest is invalid.", ex); }
+        catch (JsonException ex) { throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ManifestInvalid"), ex); }
         if (manifest.Format != FormatId || manifest.Version is not (VectorVersion or ImageVersion))
-            throw new InvalidDataException("This annotation template version is not supported.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_UnsupportedVersion"));
         if (manifest.ReferenceWidth is < 1 or > 20_000 || manifest.ReferenceHeight is < 1 or > 20_000)
-            throw new InvalidDataException("The template reference image size is invalid.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ReferenceSizeInvalid"));
         string safeName = SanitizeName(manifest.Name);
-        if (safeName.Length == 0) throw new InvalidDataException("The template name is invalid.");
+        if (safeName.Length == 0) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_NameInvalid"));
         ValidateAnnotations(manifest.Annotations);
 
         if (manifest.Version == VectorVersion && (imageEntries.Count > 0 || manifest.Annotations.Any(a => a.Kind == AnnotationKind.Image)))
-            throw new InvalidDataException("The vector template contains an unsupported image.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_VectorHasImage"));
 
         var images = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         long totalPixels = 0;
@@ -331,7 +332,7 @@ public static class AnnotationTemplateService
             byte[] png = ReadEntry(entry, MaxImageBytes);
             totalPixels = checked(totalPixels + ValidatePngImage(png));
             if (totalPixels > MaxTotalImagePixels)
-                throw new InvalidDataException("The embedded images are too large.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImagesTooLarge"));
             images.Add(key, png);
         }
 
@@ -340,13 +341,13 @@ public static class AnnotationTemplateService
         {
             if (annotation.Kind != AnnotationKind.Image) return annotation with { ImageKey = null };
             if (!Guid.TryParse(annotation.ImageKey, out Guid id) || !images.ContainsKey(id.ToString("D")))
-                throw new InvalidDataException("An image annotation refers to a missing image.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_AnnotationImageMissing"));
             string key = id.ToString("D");
             referencedKeys.Add(key);
             return annotation with { ImageKey = key };
         }).ToList();
         if (images.Keys.Any(key => !referencedKeys.Contains(key)))
-            throw new InvalidDataException("The template contains an unused image.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_UnusedImage"));
         return new AnnotationTemplateData(safeName, manifest.ReferenceWidth, manifest.ReferenceHeight, annotations, images);
     }
 
@@ -376,10 +377,10 @@ public static class AnnotationTemplateService
         int read;
         while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
         {
-            if (output.Length + read > limit) throw new InvalidDataException("A template entry is too large.");
+            if (output.Length + read > limit) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_EntryTooLarge"));
             output.Write(buffer, 0, read);
         }
-        if (output.Length != entry.Length) throw new InvalidDataException("A template entry has an invalid size.");
+        if (output.Length != entry.Length) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_EntrySizeMismatch"));
         return output.ToArray();
     }
 
@@ -390,22 +391,22 @@ public static class AnnotationTemplateService
             || !png.AsSpan(0, 8).SequenceEqual(signature)
             || BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(8, 4)) != 13
             || !png.AsSpan(12, 4).SequenceEqual("IHDR"u8))
-            throw new InvalidDataException("An embedded image is not a valid PNG or is too large.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImageInvalidOrLarge"));
 
         uint width = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16, 4));
         uint height = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20, 4));
         if (width > int.MaxValue || height > int.MaxValue)
-            throw new InvalidDataException("An embedded image has unsupported dimensions.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImageDimensions"));
         long pixels = ValidateImageDimensions((int)width, (int)height);
         try
         {
             using var stream = new MemoryStream(png, writable: false);
             using var bitmap = new Bitmap(stream);
             if (bitmap.RawFormat.Guid != ImageFormat.Png.Guid || bitmap.Width != width || bitmap.Height != height)
-                throw new InvalidDataException("An embedded image is not a valid PNG.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImageInvalidPng"));
         }
         catch (InvalidDataException) { throw; }
-        catch (Exception ex) { throw new InvalidDataException("An embedded image is not a valid PNG.", ex); }
+        catch (Exception ex) { throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImageInvalidPng"), ex); }
         return pixels;
     }
 
@@ -413,7 +414,7 @@ public static class AnnotationTemplateService
     {
         long pixels = (long)width * height;
         if (width is < 1 or > 20_000 || height is < 1 or > 20_000 || pixels > MaxImagePixels)
-            throw new InvalidDataException("An embedded image has unsupported dimensions.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_ImageDimensions"));
         return pixels;
     }
 
@@ -458,22 +459,22 @@ public static class AnnotationTemplateService
     private static void ValidateAnnotations(IReadOnlyList<Annotation>? annotations)
     {
         if (annotations is null || annotations.Count is < 1 or > MaxAnnotations)
-            throw new InvalidDataException("A template must contain between 1 and 10,000 annotations.");
+            throw new InvalidDataException(Localizer.Instance.Get("Template_Error_AnnotationCount"));
         int pointCount = 0;
         foreach (Annotation annotation in annotations)
         {
-            if (annotation is null) throw new InvalidDataException("The template contains an empty annotation entry.");
-            if (!Enum.IsDefined(annotation.Kind)) throw new InvalidDataException("The template contains an unsupported annotation type.");
+            if (annotation is null) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_EmptyAnnotation"));
+            if (!Enum.IsDefined(annotation.Kind)) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_UnsupportedAnnotation"));
             const int coordinateLimit = 1_000_000;
             if (Math.Abs((long)annotation.X) > coordinateLimit || Math.Abs((long)annotation.Y) > coordinateLimit
                 || Math.Abs((long)annotation.Width) > coordinateLimit || Math.Abs((long)annotation.Height) > coordinateLimit)
-                throw new InvalidDataException("The template contains invalid annotation coordinates.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_InvalidCoordinates"));
             if (annotation.Points is not null && annotation.Points.Any(point => !IsValidPoint(point)))
-                throw new InvalidDataException("The template contains invalid drawing points.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_InvalidPoints"));
             if (annotation.TailPoint is { } tail && !IsValidPoint(tail))
-                throw new InvalidDataException("The template contains an invalid callout point.");
+                throw new InvalidDataException(Localizer.Instance.Get("Template_Error_InvalidCalloutPoint"));
             pointCount = checked(pointCount + (annotation.Points?.Count ?? 0));
-            if (pointCount > MaxPoints) throw new InvalidDataException("The template contains too many drawing points.");
+            if (pointCount > MaxPoints) throw new InvalidDataException(Localizer.Instance.Get("Template_Error_TooManyPoints"));
         }
     }
 

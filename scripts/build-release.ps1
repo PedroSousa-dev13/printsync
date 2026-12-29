@@ -29,7 +29,8 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 }
 
 Write-Host "==> Running tests" -ForegroundColor Cyan
-dotnet test (Join-Path $root "PrintSync.slnx") --nologo
+# Same filter as CI: M21Mp4WriterTests needs a real audio device and is skipped on headless machines.
+dotnet test (Join-Path $root "PrintSync.slnx") --nologo --filter "FullyQualifiedName!~M21Mp4WriterTests"
 if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
 
 Write-Host "==> Publishing self-contained single-file (win-x64)" -ForegroundColor Cyan

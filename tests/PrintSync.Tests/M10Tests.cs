@@ -64,6 +64,33 @@ public sealed class M10Tests : IDisposable
     }
 
     [Fact]
+    public void FileLogReadRecentLinesLimitsLargeFileToTailWithoutPartialFirstLine()
+    {
+        string dir = Path.Combine(_tempDir, "biglogs");
+        Directory.CreateDirectory(dir);
+        string todayFile = Path.Combine(dir, $"PrintSync-{DateTime.Now:yyyyMMdd}.log");
+        const int lineCount = 160_000;
+        string padding = new string('x', 40);
+        using (var writer = new StreamWriter(todayFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            for (int i = 0; i < lineCount; i++)
+                writer.WriteLine($"line={i:D6} {padding}");
+        }
+
+        using var log = new FileLog(dir);
+        var lines = log.ReadRecentLines(lineCount);
+
+        Assert.NotEmpty(lines);
+        Assert.True(lines.Count < lineCount); // Large files are read from a bounded tail only.
+        Assert.All(lines, line => Assert.Matches(@"^line=\d{6} x{40}$", line));
+        Assert.Equal($"line={lineCount - 1:D6} {padding}", lines[^1]);
+
+        var filtered = log.ReadRecentLines(5, $"line={lineCount - 3:D6}");
+        Assert.Single(filtered);
+        Assert.Equal($"line={lineCount - 3:D6} {padding}", filtered[0]);
+    }
+
+    [Fact]
     public void FileLogDeletesExpiredFilesOnStartup()
     {
         string dir = Path.Combine(_tempDir, "oldlogs");

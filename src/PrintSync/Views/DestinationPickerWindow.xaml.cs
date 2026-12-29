@@ -238,7 +238,7 @@ public partial class DestinationPickerWindow : Window
             BitmapSource bmp = ScreenCapture.FromPng(_ctx.PngBytes);
             data.SetData(System.Windows.DataFormats.Bitmap, bmp, true);
         }
-        catch { }
+        catch (Exception ex) { AppLogFallback(ex); }
 
         _dragging = true;
         try

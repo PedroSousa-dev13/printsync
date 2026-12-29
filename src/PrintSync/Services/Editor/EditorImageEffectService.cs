@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Editor;
 
@@ -80,7 +81,7 @@ public static class EditorImageEffectService
                 return document.TransformBase(source => EditorImageTransforms.ApplyTornEdges(source, options.TornEdges));
 
             default:
-                throw new ArgumentOutOfRangeException(nameof(options), "Unknown image effect.");
+                throw new ArgumentOutOfRangeException(nameof(options), Localizer.Instance.Get("Editor_Error_UnknownImageEffect"));
         }
     }
 
@@ -89,7 +90,7 @@ public static class EditorImageEffectService
     {
         using EditorDocument document = EditorDocument.FromProject(snapshot);
         if (!CanPreview(document))
-            throw new InvalidOperationException("The image is too large to preview this effect.");
+            throw new InvalidOperationException(Localizer.Instance.Get("Editor_Error_EffectPreviewTooLarge"));
 
         Apply(document, options);
         using Bitmap result = document.Render();

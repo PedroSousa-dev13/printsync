@@ -125,11 +125,11 @@ public sealed class BackgroundOcrIndexer : IDisposable
         {
             CaptureRecord? record = null;
             try { record = _history.GetById(item.Id); }
-            catch { }
+            catch (Exception ex) { AppLog.Warn($"Background OCR could not read capture {item.Id} from HistoryStore: {ex.Message}"); }
 
             AppSettings? settings = null;
             try { settings = _settingsProvider?.Invoke(); }
-            catch { }
+            catch (Exception ex) { AppLog.Warn("Background OCR could not read settings: " + ex.Message); }
             if (settings is not null)
             {
                 if (!settings.AutoOcrIndexing) return;
@@ -141,7 +141,11 @@ public sealed class BackgroundOcrIndexer : IDisposable
             if (string.IsNullOrWhiteSpace(path))
             {
                 try { path = _pathResolver?.Invoke(item.Id); }
-                catch { path = null; }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"Background OCR could not resolve the image path for capture {item.Id}: {ex.Message}");
+                    path = null;
+                }
             }
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
 
@@ -178,7 +182,12 @@ public sealed class BackgroundOcrIndexer : IDisposable
         _disposed = true;
         try { _cts.Cancel(); } catch { }
         _writer.TryComplete();
-        try { _loop.Wait(TimeSpan.FromMilliseconds(800)); } catch { }
-        _cts.Dispose();
+        // Never block the UI thread waiting for an in-flight OCR pass; release the CTS only after
+        // the loop has observed cancellation, otherwise Task.Delay registrations could throw.
+        _ = _loop.ContinueWith(t =>
+        {
+            _ = t.Exception;
+            try { _cts.Dispose(); } catch { }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

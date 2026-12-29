@@ -1,4 +1,5 @@
 using System.IO;
+using PrintSync.Services.Localization;
 using RapidOcrNet;
 using SkiaSharp;
 using RapidResult = RapidOcrNet.OcrResult;
@@ -34,7 +35,7 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             RapidOcr engine = GetEngine();
             using SKBitmap bitmap = SKBitmap.Decode(pngBytes)
-                ?? throw new InvalidOperationException("Could not decode the image for OCR.");
+                ?? throw new InvalidOperationException(Localizer.Instance.Get("Ocr_Error_DecodeFailed"));
             cancellationToken.ThrowIfCancellationRequested();
             int imageWidth = bitmap.Width, imageHeight = bitmap.Height;
             RapidResult result = engine.Detect(bitmap, Options);
@@ -98,7 +99,7 @@ public sealed class RapidOcrProvider : IOcrProvider, IDisposable
             foreach (string file in new[] { det, cls, rec, dict })
             {
                 if (!File.Exists(file))
-                    throw new FileNotFoundException("RapidOCR model file is missing.", file);
+                    throw new FileNotFoundException(Localizer.Instance.Get("Ocr_Error_ModelFileMissing"), file);
             }
 
             var engine = new RapidOcr();

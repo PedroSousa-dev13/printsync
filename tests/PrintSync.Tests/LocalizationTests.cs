@@ -1,9 +1,17 @@
+using System.Drawing;
 using System.IO;
 using System.Text.RegularExpressions;
+using PrintSync.Services;
+using PrintSync.Services.Editor;
+using PrintSync.Services.Integrations;
 using PrintSync.Services.Localization;
 
 namespace PrintSync.Tests;
 
+[CollectionDefinition("LocalizerState", DisableParallelization = true)]
+public sealed class LocalizerStateCollection;
+
+[Collection("LocalizerState")]
 public sealed class LocalizationTests
 {
     [Fact]
@@ -71,6 +79,46 @@ public sealed class LocalizationTests
     public void UnknownKeyFallsBackToKeyName()
     {
         Assert.Equal("__missing_key__", Localizer.Instance.Get("__missing_key__"));
+    }
+
+    [Fact]
+    public async Task UserFacingErrorsAreLocalizedInPortuguese()
+    {
+        var loc = Localizer.Instance;
+        try
+        {
+            loc.SetLanguagePreference(Localizer.Portuguese);
+
+            string missingProject = Path.Combine(Path.GetTempPath(), "printsync-missing-" + Guid.NewGuid().ToString("N") + ".psproj");
+            FileNotFoundException projectEx = Assert.Throws<FileNotFoundException>(() => ProjectFileService.Load(missingProject));
+            Assert.Equal(loc.Get("Project_Error_NotFound"), projectEx.Message);
+
+            string missingTemplate = Path.Combine(Path.GetTempPath(), "printsync-missing-" + Guid.NewGuid().ToString("N") + ".pstemplate");
+            FileNotFoundException templateEx = Assert.Throws<FileNotFoundException>(() => AnnotationTemplateService.Load(missingTemplate));
+            Assert.Equal(loc.Get("Template_Error_NotFound"), templateEx.Message);
+
+            InvalidDataException nameEx = Assert.Throws<InvalidDataException>(() => AnnotationTemplateService.Save("", 1, 1, []));
+            Assert.Equal(loc.Get("Template_Error_NameRequired"), nameEx.Message);
+
+            using var source = new Bitmap(30, 30);
+            using var document = new EditorDocument(source);
+            var noKey = new Annotation { Kind = AnnotationKind.Image, ImageKey = null, Width = 10, Height = 10 };
+            InvalidDataException keyEx = Assert.Throws<InvalidDataException>(() => document.AddAnnotationsWithImages([noKey], new Dictionary<string, byte[]>()));
+            Assert.Equal(loc.Get("Editor_Error_AnnotationImageKeyMissing"), keyEx.Message);
+
+            var missingKey = new Annotation { Kind = AnnotationKind.Image, ImageKey = Guid.NewGuid().ToString("D"), Width = 10, Height = 10 };
+            InvalidDataException imageEx = Assert.Throws<InvalidDataException>(() => document.AddAnnotationsWithImages([missingKey], new Dictionary<string, byte[]>()));
+            Assert.Equal(loc.Get("Editor_Error_AnnotationImageMissing"), imageEx.Message);
+
+            var runner = new ProcessRunner();
+            InvalidOperationException shellEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                runner.RunAsync(new ProcessRunRequest { ExecutablePath = "cmd.exe" }));
+            Assert.Equal(loc.Get("Error_ShellInterpreterBlocked"), shellEx.Message);
+        }
+        finally
+        {
+            loc.SetLanguagePreference(Localizer.SystemPreference);
+        }
     }
 
     [Fact]

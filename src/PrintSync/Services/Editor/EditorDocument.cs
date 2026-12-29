@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Editor;
 
@@ -287,10 +288,10 @@ public sealed class EditorDocument : IDisposable
         ArgumentNullException.ThrowIfNull(annotations);
         ArgumentNullException.ThrowIfNull(images);
         if (annotations.Count == 0) return [];
-        if (_inTransaction) throw new InvalidOperationException("Finish the current editor operation before inserting a template.");
+        if (_inTransaction) throw new InvalidOperationException(Localizer.Instance.Get("Editor_Error_TransactionInProgress"));
 
         var imageKeys = annotations.Where(a => a.Kind == AnnotationKind.Image)
-            .Select(a => a.ImageKey ?? throw new InvalidDataException("An image annotation has no image."))
+            .Select(a => a.ImageKey ?? throw new InvalidDataException(Localizer.Instance.Get("Editor_Error_AnnotationImageKeyMissing")))
             .Distinct(StringComparer.Ordinal).ToArray();
         var keyMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var stagedImages = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
@@ -301,7 +302,7 @@ public sealed class EditorDocument : IDisposable
             foreach (string key in imageKeys)
             {
                 if (!images.TryGetValue(key, out byte[]? png))
-                    throw new InvalidDataException("An image annotation refers to a missing image.");
+                    throw new InvalidDataException(Localizer.Instance.Get("Editor_Error_AnnotationImageMissing"));
                 AnnotationTemplateService.ValidatePngImage(png);
                 using var stream = new MemoryStream(png, writable: false);
                 using var source = new Bitmap(stream);
@@ -782,15 +783,15 @@ public sealed class EditorDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(transform);
         using var source = (Bitmap)_base.Clone();
-        Bitmap transformed = transform(source) ?? throw new InvalidOperationException("The image transform did not return a bitmap.");
+        Bitmap transformed = transform(source) ?? throw new InvalidOperationException(Localizer.Instance.Get("Editor_Error_TransformReturnedNull"));
         if (ReferenceEquals(transformed, source))
-            throw new InvalidOperationException("The image transform must return a new bitmap.");
+            throw new InvalidOperationException(Localizer.Instance.Get("Editor_Error_TransformReturnedSource"));
 
         try
         {
             if (transformed.Width is < 1 or > 20_000 || transformed.Height is < 1 or > 20_000
                 || (long)transformed.Width * transformed.Height > 100_000_000)
-                throw new InvalidOperationException("The transformed image is too large.");
+                throw new InvalidOperationException(Localizer.Instance.Get("Editor_Error_TransformTooLarge"));
 
             RecordPreMutation();
             if (offsetX != 0 || offsetY != 0)

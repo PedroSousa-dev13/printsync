@@ -68,8 +68,19 @@ release:win-x64:
   needs: ["publish:win-x64"]
   rules:
     - if: '$CI_COMMIT_TAG'
+  before_script:
+    - |
+      $ver = $env:CI_COMMIT_TAG
+      $headers = @{ "JOB-TOKEN" = $env:CI_JOB_TOKEN }
+      $base = "$env:CI_API_V4_URL/projects/$env:CI_PROJECT_ID/packages/generic/printsync/$ver"
+      foreach ($name in @("PrintSync-$env:CI_COMMIT_TAG-win-x64.zip", "PrintSync-$env:CI_COMMIT_TAG-Setup.exe")) {
+        $file = Join-Path "artifacts" $name
+        if (-not (Test-Path $file)) { throw "Missing release artifact: $file" }
+        Write-Host "Uploading $name to Generic Package Registry"
+        Invoke-RestMethod -Method Put -Uri "$base/$name" -Headers $headers -InFile $file -ContentType "application/octet-stream"
+      }
   script:
-    - Write-Host "Creating GitLab release $CI_COMMIT_TAG"
+    - Write-Host "Release artifacts uploaded for $CI_COMMIT_TAG"
   release:
     tag_name: '$CI_COMMIT_TAG'
     name: 'PrintSync $CI_COMMIT_TAG'
@@ -77,8 +88,8 @@ release:win-x64:
     assets:
       links:
         - name: 'Portable win-x64 (zip)'
-          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/artifacts/PrintSync-$CI_COMMIT_TAG-win-x64.zip?job=publish:win-x64'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/printsync/$CI_COMMIT_TAG/PrintSync-$CI_COMMIT_TAG-win-x64.zip'
           link_type: package
         - name: 'Installer (Setup.exe)'
-          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/artifacts/PrintSync-$CI_COMMIT_TAG-Setup.exe?job=publish:win-x64'
+          url: '$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/printsync/$CI_COMMIT_TAG/PrintSync-$CI_COMMIT_TAG-Setup.exe'
           link_type: package

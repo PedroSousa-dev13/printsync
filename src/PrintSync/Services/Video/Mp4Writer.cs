@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PrintSync.Services.Localization;
 using static PrintSync.Services.Video.MediaFoundationInterop;
 using IMFMediaBuffer = PrintSync.Services.Video.MediaFoundationInterop.IMFMediaBuffer;
 using IMFMediaType = PrintSync.Services.Video.MediaFoundationInterop.IMFMediaType;
@@ -40,7 +41,7 @@ public sealed class Mp4Writer : IDisposable
         int audioChannels = 2,
         int audioBitrate = 128_000)
     {
-        if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("Output path is required.", nameof(outputPath));
+        if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException(Localizer.Instance.Get("Video_Error_OutputPathRequired"), nameof(outputPath));
         if (fps <= 0 || fps > 60) throw new ArgumentOutOfRangeException(nameof(fps));
         (Width, Height) = Nv12Converter.ToEven(width, height);
         Fps = fps;
@@ -166,7 +167,7 @@ public sealed class Mp4Writer : IDisposable
     {
         EnsureOpen();
         if (nv12.Length != Nv12Converter.RequiredLength(Width, Height))
-            throw new ArgumentException("NV12 buffer has the wrong size.", nameof(nv12));
+            throw new ArgumentException(Localizer.Instance.Get("Video_Error_Nv12BufferWrongSize"), nameof(nv12));
         WriteSample(_videoStream, nv12, timestamp100Ns, FrameScheduler.FrameDuration100Ns(Fps));
     }
 
@@ -189,12 +190,12 @@ public sealed class Mp4Writer : IDisposable
     private void EnsureOpen()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_finalized) throw new InvalidOperationException("The MP4 writer has already been finalized.");
+        if (_finalized) throw new InvalidOperationException(Localizer.Instance.Get("Video_Error_WriterFinalized"));
     }
 
     private void WriteSample(uint streamIndex, byte[] data, long timestamp100Ns, long duration100Ns)
     {
-        IMFSinkWriter writer = _writer ?? throw new InvalidOperationException("SinkWriter is not ready.");
+        IMFSinkWriter writer = _writer ?? throw new InvalidOperationException(Localizer.Instance.Get("Video_Error_SinkWriterNotReady"));
         IMFMediaBuffer buffer = CreateBuffer(data);
         IMFSample sample = CreateSample();
         try

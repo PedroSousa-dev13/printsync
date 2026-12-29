@@ -8,6 +8,7 @@ using PrintSync.Services;
 using PrintSync.Services.Capture;
 using PrintSync.Services.Editor;
 using PrintSync.Services.Localization;
+using PrintSync.Services.Logging;
 
 namespace PrintSync.Views;
 
@@ -17,6 +18,7 @@ public partial class RecipesManagerWindow : Window
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
     private readonly List<CaptureRecipe> _recipes;
     private bool _loading;
+    private bool _fileDialogBusy;
     private int _selectedRecipeIndex = -1;
     private int _selectedStepIndex = -1;
 
@@ -385,8 +387,9 @@ public partial class RecipesManagerWindow : Window
         RefreshStepsList(target);
     }
 
-    private void Export_Click(object sender, RoutedEventArgs e)
+    private async void Export_Click(object sender, RoutedEventArgs e)
     {
+        if (_fileDialogBusy) return;
         CaptureRecipe? recipe = SelectedRecipe;
         if (recipe is null) return;
         var dialog = new SaveFileDialog
@@ -398,20 +401,27 @@ public partial class RecipesManagerWindow : Window
             AddExtension = true
         };
         if (dialog.ShowDialog(this) != true) return;
+        _fileDialogBusy = true;
         try
         {
-            File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(recipe.Clone(), JsonOptions));
+            string json = JsonSerializer.Serialize(recipe.Clone(), JsonOptions);
+            await File.WriteAllTextAsync(dialog.FileName, json);
             FooterStatusText.Text = Localizer.Instance.Get("Recipes_Exported");
         }
         catch (Exception ex)
         {
+            AppLog.Error("Recipe export failed", ex);
             MessageBox.Show(this, ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _fileDialogBusy = false;
         }
     }
 
-    private void Import_Click(object sender, RoutedEventArgs e)
+    private async void Import_Click(object sender, RoutedEventArgs e)
     {
-        if (_recipes.Count >= 20) return;
+        if (_fileDialogBusy || _recipes.Count >= 20) return;
         var dialog = new OpenFileDialog
         {
             Title = Localizer.Instance.Get("Recipes_Import"),
@@ -419,9 +429,11 @@ public partial class RecipesManagerWindow : Window
             CheckFileExists = true
         };
         if (dialog.ShowDialog(this) != true) return;
+        _fileDialogBusy = true;
         try
         {
-            CaptureRecipe? parsed = JsonSerializer.Deserialize<CaptureRecipe>(File.ReadAllText(dialog.FileName), JsonOptions);
+            string raw = await File.ReadAllTextAsync(dialog.FileName);
+            CaptureRecipe? parsed = JsonSerializer.Deserialize<CaptureRecipe>(raw, JsonOptions);
             CaptureRecipe? clean = CaptureRecipe.Sanitize(parsed);
             if (clean is null)
             {
@@ -450,7 +462,12 @@ public partial class RecipesManagerWindow : Window
         }
         catch (Exception ex)
         {
+            AppLog.Error("Recipe import failed", ex);
             MessageBox.Show(this, Localizer.Instance.Format("Recipes_ImportInvalid") + "\n" + ex.Message, "PrintSync", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _fileDialogBusy = false;
         }
     }
 

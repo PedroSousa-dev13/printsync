@@ -136,7 +136,7 @@ public sealed class IpcServer : IDisposable
             try { pipe.Dispose(); } catch { }
         }
         _activePipes.Clear();
-        try { _acceptTask?.Wait(TimeSpan.FromSeconds(2)); } catch { }
-        _cts.Dispose();
+        // Never block the UI thread (ExitApp/OnClosed): cancelling wakes the accept loop, and the
+        // token source is left to GC because connection handlers may still observe IsCancellationRequested.
     }
 }

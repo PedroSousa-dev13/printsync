@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
+using PrintSync.Services.Logging;
 
 namespace PrintSync.Services;
 
@@ -180,7 +181,8 @@ public sealed class PrintScreenKeyHook : IDisposable
                         // hooks that block longer than LowLevelHooksTimeout).
                         _dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
                         {
-                            try { _onTriggered(); } catch { }
+                            try { _onTriggered(); }
+                            catch (Exception ex) { AppLog.Warn("Print Screen hotkey handler failed", ex); }
                         }));
                     }
 

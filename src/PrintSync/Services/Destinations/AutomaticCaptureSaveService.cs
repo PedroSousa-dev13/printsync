@@ -1,6 +1,7 @@
 using System.IO;
 using PrintSync.Services.Export;
 using PrintSync.Services.Integrations;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Destinations;
 
@@ -19,7 +20,7 @@ public static class AutomaticCaptureSaveService
         AppSettings settings = context.Settings;
         if (!settings.AutoSaveCapturesToFolder) return null;
         cancellationToken.ThrowIfCancellationRequested();
-        if (context.PngBytes.Length == 0) throw new InvalidDataException("The capture has no image data.");
+        if (context.PngBytes.Length == 0) throw new InvalidDataException(Localizer.Instance.Get("Error_CaptureNoImageData"));
 
         string directory = Path.GetFullPath(settings.EffectiveOutputDirectory);
         Directory.CreateDirectory(directory);
@@ -47,7 +48,7 @@ public static class AutomaticCaptureSaveService
                 cancellationToken.ThrowIfCancellationRequested();
                 string path = OutputPathResolver.Resolve(directory, baseName, extension,
                     OutputPathResolver.AutoRename, File.Exists)
-                    ?? throw new IOException("Could not find an available capture filename.");
+                    ?? throw new IOException(Localizer.Instance.Get("Error_CaptureNoAvailableFilename"));
                 try
                 {
                     File.Move(tempPath, path, overwrite: false);
@@ -62,7 +63,7 @@ public static class AutomaticCaptureSaveService
                 }
             }
 
-            throw new IOException("Could not reserve an available capture filename.");
+            throw new IOException(Localizer.Instance.Get("Error_CaptureReserveFilenameFailed"));
         }
         finally
         {

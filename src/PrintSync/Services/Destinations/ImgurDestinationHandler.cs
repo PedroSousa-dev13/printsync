@@ -32,7 +32,7 @@ public sealed class ImgurDestinationHandler : IDestinationHandler
             JpegQuality = settings.ImgurUploadJpegQuality,
             ReduceColorsTo256 = settings.ImgurReduceColors
         };
-        byte[] data = ImageEncoder.Encode(ctx.PngBytes, format, options, new ProcessRunner());
+        byte[] data = await ImageEncoder.EncodeAsync(ctx.PngBytes, format, options, new ProcessRunner(), ct);
         string baseName = DestinationSaveHelper.BuildBaseName(settings, ctx);
         string fileName = baseName + "." + ImageEncoder.Extension(format);
         var request = new UploadRequest(data, fileName, ImageEncoder.MimeType(format), format.ToString().ToLowerInvariant(), ctx.Width, ctx.Height);

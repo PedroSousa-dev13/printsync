@@ -87,6 +87,31 @@ public sealed class M17OcrTests
         }
     }
 
+    private sealed class BlockingOcrProvider : IOcrProvider
+    {
+        public string Name => "BlockingOCR";
+        public TaskCompletionSource<bool> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<OcrResult> RecognizeAsync(byte[] pngBytes, CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult(true);
+            return CompleteAsync();
+        }
+
+        private async Task<OcrResult> CompleteAsync()
+        {
+            await Release.Task.ConfigureAwait(false);
+            return new OcrResult
+            {
+                Text = "depois de dispose",
+                Lines = ["depois de dispose"],
+                Blocks = [],
+                ProviderName = Name
+            };
+        }
+    }
+
     private sealed class TempLibrary : IDisposable
     {
         public string Dir { get; } = Path.Combine(Path.GetTempPath(), "PrintSync-OcrIdx-" + Guid.NewGuid().ToString("N"));
@@ -212,6 +237,36 @@ public sealed class M17OcrTests
         Assert.True(await indexer.WaitUntilIdleAsync(TimeSpan.FromSeconds(1)));
         await Task.Delay(150);
         Assert.Equal("", lib.History.GetById(another.Id)!.OcrText);
+    }
+
+    [Fact]
+    public async Task BackgroundIndexer_DisposeDoesNotBlockWhileOcrIsInFlight()
+    {
+        using var lib = new TempLibrary();
+        var provider = new BlockingOcrProvider();
+        using var ocr = new OcrService([provider]);
+        var indexer = new BackgroundOcrIndexer(lib.History, ocr);
+        try
+        {
+            CaptureRecord record = lib.History.Add(TinyPng(), 8, 8, "region", "Slow");
+            indexer.Enqueue(record.Id, record.FilePath);
+
+            Assert.True(await provider.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            var sw = Stopwatch.StartNew();
+            indexer.Dispose();
+            sw.Stop();
+            Assert.True(sw.ElapsedMilliseconds < 1000, $"Dispose blocked for {sw.ElapsedMilliseconds} ms.");
+            indexer.Dispose(); // Idempotent; must not cancel/dispose the CTS while the loop is finishing.
+
+            provider.Release.TrySetResult(true);
+            Assert.True(WaitUntil(() => indexer.CompletedCount == 1));
+            Assert.Equal("depois de dispose", lib.History.GetById(record.Id)!.OcrText);
+        }
+        finally
+        {
+            provider.Release.TrySetResult(true);
+            indexer.Dispose();
+        }
     }
 
     [Fact]

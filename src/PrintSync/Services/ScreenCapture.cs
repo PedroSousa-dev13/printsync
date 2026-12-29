@@ -3,6 +3,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
+using PrintSync.Services.Localization;
 using Int32Rect = System.Windows.Int32Rect;
 
 namespace PrintSync.Services;
@@ -88,7 +89,7 @@ public static class ScreenCapture
         catch
         {
             using var sk = SkiaSharp.SKBitmap.Decode(path)
-                ?? throw new InvalidDataException($"Unsupported or corrupt image file: {path}");
+                ?? throw new InvalidDataException(Localizer.Instance.Format("Error_ImageUnsupportedOrCorrupt", path));
             using var img = SkiaSharp.SKImage.FromBitmap(sk);
             using var data = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
             using var ms = new MemoryStream(data.ToArray());

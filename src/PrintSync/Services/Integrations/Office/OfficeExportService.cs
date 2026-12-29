@@ -211,10 +211,10 @@ public static class OfficeExportService
                 try
                 {
                     object? inspectorObj = app.ActiveInspector();
-                    if (inspectorObj is null) throw new InvalidOperationException("No active inspector.");
+                    if (inspectorObj is null) throw new InvalidOperationException(Localizer.Instance.Get("Error_OfficeNoActiveInspector"));
                     dynamic inspector = inspectorObj;
                     object? itemObj = inspector.CurrentItem;
-                    if (itemObj is null) throw new InvalidOperationException("No active item.");
+                    if (itemObj is null) throw new InvalidOperationException(Localizer.Instance.Get("Error_OfficeNoActiveItem"));
                     dynamic item = itemObj;
                     string? messageClass = (string?)item.MessageClass;
                     if (messageClass is not null && messageClass.StartsWith("IPM.Appointment", StringComparison.OrdinalIgnoreCase))
@@ -277,7 +277,7 @@ public static class OfficeExportService
         OneNoteHierarchy hierarchy = ParseHierarchy(hierarchyXml);
         string targetSection = sectionId
             ?? hierarchy.Notebooks.SelectMany(n => n.Children).FirstOrDefault()?.Id
-            ?? throw new InvalidOperationException("No OneNote section is available.");
+            ?? throw new InvalidOperationException(Localizer.Instance.Get("Error_OfficeNoOneNoteSection"));
         byte[] png = File.ReadAllBytes(tempPng);
         double widthPt = Math.Min(700, ctx.Width * 0.75);
         double heightPt = widthPt * ctx.Height / Math.Max(1, ctx.Width);

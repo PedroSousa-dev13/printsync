@@ -149,7 +149,7 @@ public static class PrintService
         ArgumentException.ThrowIfNullOrWhiteSpace(printerName);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
         if (!PrinterSettings.InstalledPrinters.Cast<string>().Contains(printerName, StringComparer.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"Printer '{printerName}' is not installed.");
+            throw new InvalidOperationException(Localizer.Instance.Format("Error_PrinterNotInstalled", printerName));
 
         string fullPath = Path.GetFullPath(outputPath);
         string? dir = Path.GetDirectoryName(fullPath);

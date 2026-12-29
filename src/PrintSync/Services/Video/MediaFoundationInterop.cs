@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Video;
 
@@ -59,7 +60,7 @@ internal static class MediaFoundationInterop
 
     public static void CheckHr(int hr, string operation)
     {
-        if (hr < 0) throw new COMException($"{operation} failed with HRESULT 0x{hr:X8}", hr);
+        if (hr < 0) throw new COMException(Localizer.Instance.Format("Error_VideoOperationFailed", operation, hr.ToString("X8")), hr);
     }
 
     [ComImport, Guid("44ae0fa8-ea31-4109-8d2e-4cae4997c555"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

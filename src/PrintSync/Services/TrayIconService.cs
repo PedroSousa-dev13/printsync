@@ -1,5 +1,6 @@
 using PrintSync.Services.Capture;
 using PrintSync.Services.Localization;
+using PrintSync.Services.Logging;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
@@ -90,7 +91,7 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         try { _notifyIcon.Visible = !_getSettings().HideTrayIcon; }
-        catch { }
+        catch (Exception ex) { AppLog.Warn("Could not update tray icon visibility", ex); }
     }
 
     public void ShowHideHintOnce()
@@ -145,7 +146,8 @@ public sealed class TrayIconService : IDisposable
         switch (actionId)
         {
             case "context_menu":
-                try { _menu.Show(Forms.Control.MousePosition); } catch { }
+                try { _menu.Show(Forms.Control.MousePosition); }
+                catch (Exception ex) { AppLog.Warn("Could not show the tray context menu", ex); }
                 break;
             case "show_main": _actions.ShowMain(); break;
             case "capture_region": _ = _actions.Region(); break;
@@ -438,14 +440,14 @@ public sealed class TrayIconService : IDisposable
                 return (Drawing.Icon)icon.Clone();
             }
         }
-        catch { }
+        catch (Exception ex) { AppLog.Warn("Could not load the embedded tray icon; falling back to the executable icon", ex); }
 
         try
         {
             string? exe = Environment.ProcessPath;
             if (exe is not null) return Drawing.Icon.ExtractAssociatedIcon(exe) ?? Drawing.SystemIcons.Application;
         }
-        catch { }
+        catch (Exception ex) { AppLog.Warn("Could not load the tray icon from the executable; using the default icon", ex); }
         return Drawing.SystemIcons.Application;
     }
 

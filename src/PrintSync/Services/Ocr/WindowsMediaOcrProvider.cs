@@ -2,6 +2,7 @@ using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage.Streams;
+using PrintSync.Services.Localization;
 using WinOcrResult = Windows.Media.Ocr.OcrResult;
 
 namespace PrintSync.Services.Ocr;
@@ -129,6 +130,6 @@ public sealed class WindowsMediaOcrProvider : IOcrProvider
             if (engine is not null) return engine;
         }
 
-        throw new InvalidOperationException("Windows OCR has no recognizer language installed.");
+        throw new InvalidOperationException(Localizer.Instance.Get("Error_WindowsOcrNoRecognizer"));
     }
 }

@@ -1,5 +1,7 @@
 using System.Drawing;
 using System.IO;
+using PrintSync.Services.Localization;
+using PrintSync.Services.Logging;
 
 namespace PrintSync.Services.Editor;
 
@@ -108,7 +110,7 @@ public sealed class EditorSessionController
         if (!_store.UpdatePng(id, png, width, height, clearOcr))
         {
             if (_store.GetById(id) is not null)
-                throw new IOException("The existing Library capture could not be updated.");
+                throw new IOException(Localizer.Instance.Get("Editor_Error_LibraryUpdateFailed"));
             return CreateReplacement(png, width, height, annotations, document);
         }
 
@@ -147,12 +149,13 @@ public sealed class EditorSessionController
             if (document is not null) _sidecarStore.SaveSidecar(record.FilePath, png, document);
             else _sidecarStore.SaveSidecar(record.FilePath, png, annotations ?? Array.Empty<Annotation>());
             if (!_store.MarkEditableProjectSaved(record.Id, record.ImageRevision))
-                throw new IOException("The Library image changed while its editable project was being saved.");
+                throw new IOException(Localizer.Instance.Get("Editor_Error_ProjectSidecarStale"));
             return null;
         }
         catch (Exception ex)
         {
-            try { _store.InvalidateEditableProject(record.Id); } catch { }
+            try { _store.InvalidateEditableProject(record.Id); }
+            catch (Exception invalidateEx) { AppLog.Warn("Could not invalidate the editable project after sidecar save failure", invalidateEx); }
             return ex.Message; // sidecar failure never loses the rendered PNG save
         }
     }
@@ -169,7 +172,7 @@ public sealed class EditorSessionController
     private CaptureRecord RefreshRecord(CaptureRecord fallback)
     {
         CaptureRecord current = _store.GetById(fallback.Id)
-            ?? throw new IOException("The Library capture was removed while it was being saved. Try saving again.");
+            ?? throw new IOException(Localizer.Instance.Get("Editor_Error_LibraryRecordRemoved"));
         CurrentRecord = current;
         return current;
     }

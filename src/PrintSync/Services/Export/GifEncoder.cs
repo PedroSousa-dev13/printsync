@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Export;
 
@@ -15,11 +16,11 @@ public static class GifEncoder
 
     public static byte[] Encode(IReadOnlyList<Bitmap> frames, int delayCentiseconds = 10)
     {
-        if (frames is null || frames.Count == 0) throw new ArgumentException("At least one frame is required.", nameof(frames));
+        if (frames is null || frames.Count == 0) throw new ArgumentException(Localizer.Instance.Get("Gif_Error_NoFrames"), nameof(frames));
         int width = frames[0].Width;
         int height = frames[0].Height;
         if (width < 1 || height < 1 || width > ushort.MaxValue || height > ushort.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(frames), "Frame dimensions must fit in 16-bit GIF bounds.");
+            throw new ArgumentOutOfRangeException(nameof(frames), Localizer.Instance.Get("Gif_Error_DimensionsOutOfBounds"));
 
         delayCentiseconds = Math.Clamp(delayCentiseconds, 2, 65535);
         byte[] palette = BuildPaletteBytes();

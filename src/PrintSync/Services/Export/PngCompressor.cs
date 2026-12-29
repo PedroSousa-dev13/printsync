@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Export;
 
@@ -78,7 +79,7 @@ public static class PngCompressor
         int read;
         while ((read = zlib.Read(buffer, 0, buffer.Length)) > 0)
         {
-            if (output.Length + read > MaxInflatedBytes) throw new InvalidDataException("PNG data exceeds size limit.");
+            if (output.Length + read > MaxInflatedBytes) throw new InvalidDataException(Localizer.Instance.Get("Png_Error_DataTooLarge"));
             output.Write(buffer, 0, read);
         }
         return output.ToArray();

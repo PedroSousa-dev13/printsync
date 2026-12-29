@@ -1,11 +1,11 @@
 ; PrintSync — Inno Setup 6 installer script
 ; Build from repo root with:
-;   iscc /DMyAppVersion=1.14.0 installer\PrintSync.iss
+;   iscc /DMyAppVersion=1.15.0 installer\PrintSync.iss
 ; Expects a self-contained publish at publish\win-x64 (see scripts\build-release.ps1).
 
 #define MyAppName "PrintSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.14.2"
+  #define MyAppVersion "1.15.0"
 #endif
 #define MyAppPublisher "PrintSync"
 #define MyAppExeName "PrintSync.exe"
@@ -46,7 +46,7 @@ Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startup"; Description: "{cm:RunAtStartup}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "startup"; Description: "{cm:RunAtStartup}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "..\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -54,11 +54,13 @@ Source: "..\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesu
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--minimized"; Tasks: startup; IconFilename: "{app}\{#MyAppExeName}"
 
 [Registry]
 ; Persist the wizard language ("english" or "portuguese") so first-run UI matches the installer.
 Root: HKCU; Subkey: "Software\PrintSync"; ValueType: string; ValueName: "InstallerLanguage"; ValueData: "{language}"; Flags: uninsdeletevalue
+
+; Launch at Windows sign-in by default (same HKCU Run entry managed by StartupService).
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PrintSync"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Tasks: startup; Flags: uninsdeletevalue
 
 ; Register an "Open with PrintSync" action for PNG/JPG/WebP images.
 Root: HKCU; Subkey: "Software\Classes\PrintSync.Image\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey

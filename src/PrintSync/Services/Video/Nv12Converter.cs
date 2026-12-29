@@ -1,3 +1,5 @@
+using PrintSync.Services.Localization;
+
 namespace PrintSync.Services.Video;
 
 /// <summary>
@@ -12,7 +14,7 @@ public static class Nv12Converter
     public static int RequiredLength(int width, int height)
     {
         if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0)
-            throw new ArgumentException("NV12 requires positive even dimensions.");
+            throw new ArgumentException(Localizer.Instance.Get("Video_Error_Nv12Dimensions"));
         return width * height + (width / 2) * (height / 2) * 2;
     }
 
@@ -24,7 +26,7 @@ public static class Nv12Converter
         if (stride < width * 4) stride = width * 4;
         int needed = stride * height;
         if (bgra.Length < needed)
-            throw new ArgumentException($"BGRA buffer too small: expected at least {needed}, got {bgra.Length}.");
+            throw new ArgumentException(Localizer.Instance.Format("Video_Error_BgraBufferTooSmall", needed, bgra.Length));
 
         byte[] nv12 = new byte[RequiredLength(width, height)];
         int uvOffset = width * height;

@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using PrintSync.Services.Integrations;
+using PrintSync.Services.Localization;
 using SkiaSharp;
 
 namespace PrintSync.Services.Export;
@@ -202,10 +203,10 @@ public static class ImageEncoder
     {
         quality = Math.Clamp(quality, 1, 100);
         using SKBitmap bitmap = SKBitmap.Decode(pngBytes)
-            ?? throw new InvalidOperationException("Could not decode the capture for WebP export.");
+            ?? throw new InvalidOperationException(Localizer.Instance.Get("Error_ImageDecodeForWebp"));
         using SKImage image = SKImage.FromBitmap(bitmap);
         using SKData data = image.Encode(SKEncodedImageFormat.Webp, quality)
-            ?? throw new InvalidOperationException("WebP encoding failed.");
+            ?? throw new InvalidOperationException(Localizer.Instance.Get("Error_WebpEncodeFailed"));
         return data.ToArray();
     }
 }

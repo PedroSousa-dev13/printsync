@@ -87,7 +87,7 @@ public sealed class OpenEditorDestinationHandler : IDestinationHandler
 
     public async Task<DestinationResult> ExecuteAsync(ExportContext ctx, CancellationToken ct)
     {
-        if (_deps.OpenEditorAsync is null) return DestinationResult.Fail(Id, "Editor unavailable.");
+        if (_deps.OpenEditorAsync is null) return DestinationResult.Fail(Id, Localizer.Instance.Get("Error_EditorUnavailable"));
         ct.ThrowIfCancellationRequested();
 
         byte[]? edited = await _deps.OpenEditorAsync(ctx);
@@ -237,7 +237,7 @@ public sealed class CopyOcrDestinationHandler : IDestinationHandler
 
     public async Task<DestinationResult> ExecuteAsync(ExportContext ctx, CancellationToken ct)
     {
-        if (_deps.Ocr is null) return DestinationResult.Fail(Id, "OCR unavailable.");
+        if (_deps.Ocr is null) return DestinationResult.Fail(Id, Localizer.Instance.Get("Error_OcrUnavailable"));
         OcrResult result = await _deps.Ocr.RecognizeAsync(ctx.PngBytes, ct);
         string text = result.Text.Trim();
         ctx.LastOcrText = text;
@@ -297,10 +297,10 @@ public sealed class UploadDestinationHandler : IDestinationHandler
     public async Task<DestinationResult> ExecuteAsync(ExportContext ctx, CancellationToken ct)
     {
         AppSettings settings = ctx.Settings;
-        if (_deps.Upload is null) return DestinationResult.Fail(Id, "Upload service unavailable.");
+        if (_deps.Upload is null) return DestinationResult.Fail(Id, Localizer.Instance.Get("Error_UploadUnavailable"));
 
         ExportFormat format = ImageEncoder.Parse(settings.ExportFormat);
-        byte[] data = ImageEncoder.Encode(ctx.PngBytes, format);
+        byte[] data = await ImageEncoder.EncodeAsync(ctx.PngBytes, format, options: null, cancellationToken: ct);
         string fileName = DestinationSaveHelper.BuildBaseName(settings, ctx) + "." + ImageEncoder.Extension(format);
         var request = new UploadRequest(data, fileName, ImageEncoder.MimeType(format), format.ToString().ToLowerInvariant(), ctx.Width, ctx.Height);
 
@@ -308,7 +308,8 @@ public sealed class UploadDestinationHandler : IDestinationHandler
         if (settings.TemplateUsesCounter)
         {
             settings.AdvanceFilenameCounter();
-            try { settings.Save(); } catch { }
+            try { settings.Save(); }
+            catch (Exception ex) { AppLog.Warn("Could not save settings after advancing the filename counter", ex); }
         }
 
         bool copied = false;

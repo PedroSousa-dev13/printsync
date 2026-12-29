@@ -6,6 +6,7 @@ using System.IO;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Editor;
 using PrintSync.Services.Export;
+using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Ocr;
 
@@ -57,7 +58,7 @@ public static class RecipePipelineRunner
 {
     private sealed class RecipeCancelledException : Exception
     {
-        public RecipeCancelledException(string message = "Cancelled") : base(message) { }
+        public RecipeCancelledException(string? message = null) : base(message ?? Localizer.Instance.Get("Recipe_Log_Cancelled")) { }
     }
 
     public static async Task<RecipeRunResult> RunAsync(CaptureRecipe recipe, RecipePipelineDependencies deps, CancellationToken cancellationToken = default)
@@ -81,10 +82,10 @@ public static class RecipePipelineRunner
                 {
                     case RecipeStep.TypeCapture:
                     {
-                        if (deps.CaptureAsync is null) throw new InvalidOperationException("Capture is not available for this recipe.");
+                        if (deps.CaptureAsync is null) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_CaptureUnavailable"));
                         if (step.DelayMs > 0) await Task.Delay(step.DelayMs, cancellationToken).ConfigureAwait(false);
                         using Bitmap? captured = await deps.CaptureAsync(step, cancellationToken).ConfigureAwait(false);
-                        if (captured is null) throw new RecipeCancelledException("Capture cancelled.");
+                        if (captured is null) throw new RecipeCancelledException(Localizer.Instance.Get("Recipe_Error_CaptureCancelled"));
                         png = ScreenCapture.ToPng(captured);
                         width = captured.Width;
                         height = captured.Height;
@@ -105,7 +106,7 @@ public static class RecipePipelineRunner
                     case RecipeStep.TypeOcr:
                     {
                         EnsureImage(png);
-                        if (deps.Ocr is null) throw new InvalidOperationException("OCR is not available.");
+                        if (deps.Ocr is null) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_OcrUnavailable"));
                         OcrResult ocr = await deps.Ocr.RecognizeAsync(png!, cancellationToken).ConfigureAwait(false);
                         textResult = ocr.Text ?? "";
                         if (step.Target == "clipboard")
@@ -120,7 +121,7 @@ public static class RecipePipelineRunner
                         if (string.IsNullOrWhiteSpace(destinationId))
                         {
                             sw.Stop();
-                            logs.Add(new RecipeStepLog { Index = index, Type = step.Type, Status = "skipped", Message = "Not applicable in pipeline.", ElapsedMs = sw.ElapsedMilliseconds });
+                            logs.Add(new RecipeStepLog { Index = index, Type = step.Type, Status = "skipped", Message = Localizer.Instance.Get("Recipe_Log_NotApplicable"), ElapsedMs = sw.ElapsedMilliseconds });
                             continue;
                         }
                         AppSettings settings = deps.SettingsProvider() ?? new AppSettings();
@@ -136,9 +137,10 @@ public static class RecipePipelineRunner
                         IReadOnlyList<IDestinationHandler> handlers = deps.Handlers ?? CoreDestinationFactory.CreateHandlers(deps.DestinationDeps);
                         var dispatcher = new DestinationDispatcher(handlers);
                         DestinationDispatchSummary summary = await dispatcher.RunAsync(settings, ctx, [destinationId], cancellationToken).ConfigureAwait(false);
-                        if (summary.Cancelled) throw new RecipeCancelledException("Destination cancelled.");
+                        if (summary.Cancelled) throw new RecipeCancelledException(Localizer.Instance.Get("Recipe_Error_DestinationCancelled"));
                         if (summary.Errors.Count > 0 || !summary.AnySucceeded)
-                            throw new InvalidOperationException(summary.Errors.FirstOrDefault() ?? $"Destination '{destinationId}' did not succeed.");
+                            throw new InvalidOperationException(summary.Errors.FirstOrDefault()
+                                ?? Localizer.Instance.Format("Recipe_Error_DestinationFailed", destinationId));
                         png = ctx.PngBytes;
                         width = ctx.Width;
                         height = ctx.Height;
@@ -151,11 +153,11 @@ public static class RecipePipelineRunner
                         bool proceed = deps.Headless
                             ? step.AutoConfirmInHeadless
                             : deps.ConfirmPrompt?.Invoke(step) ?? step.AutoConfirmInHeadless;
-                        if (!proceed) throw new RecipeCancelledException("User declined the prompt.");
+                        if (!proceed) throw new RecipeCancelledException(Localizer.Instance.Get("Recipe_Error_UserDeclined"));
                         break;
                     }
                     default:
-                        throw new InvalidOperationException($"Unsupported step type '{step.Type}'.");
+                        throw new InvalidOperationException(Localizer.Instance.Format("Recipe_Error_UnsupportedStep", step.Type));
                 }
 
                 sw.Stop();
@@ -164,7 +166,7 @@ public static class RecipePipelineRunner
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 sw.Stop();
-                logs.Add(new RecipeStepLog { Index = index, Type = step.Type, Status = "cancelled", Message = "Cancelled.", ElapsedMs = sw.ElapsedMilliseconds });
+                logs.Add(new RecipeStepLog { Index = index, Type = step.Type, Status = "cancelled", Message = Localizer.Instance.Get("Recipe_Log_Cancelled"), ElapsedMs = sw.ElapsedMilliseconds });
                 return BuildResult(false, true, null, png, savedPath, url, textResult, logs, false);
             }
             catch (RecipeCancelledException ex)
@@ -225,14 +227,14 @@ public static class RecipePipelineRunner
 
     private static void EnsureImage(byte[]? png)
     {
-        if (png is null || png.Length == 0) throw new InvalidOperationException("No image is available yet; add a Capture step first.");
+        if (png is null || png.Length == 0) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_NoImage"));
     }
 
     private static async Task<(byte[] Png, int Width, int Height)> ApplyRedactAsync(RecipeStep step, byte[]? png, int width, int height,
         RecipePipelineDependencies deps, CancellationToken ct)
     {
         EnsureImage(png);
-        if (deps.Ocr is null) throw new InvalidOperationException("OCR is required for redaction steps.");
+        if (deps.Ocr is null) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_OcrRequired"));
         OcrResult ocr = await deps.Ocr.RecognizeAsync(png!, ct).ConfigureAwait(false);
         RedactionRequest request;
         string? presetName = step.PresetName switch
@@ -260,10 +262,10 @@ public static class RecipePipelineRunner
         }
 
         RedactionSearchResult search = TextRedactionService.FindMatches(ocr, request);
-        if (search.Warning is not null) throw new InvalidOperationException($"Redaction pattern problem: {search.Warning}");
+        if (search.Warning is not null) throw new InvalidOperationException(Localizer.Instance.Format("Recipe_Error_PatternProblem", search.Warning));
         if (search.Matches.Count == 0)
         {
-            if (step.FailIfNoMatches) throw new InvalidOperationException("No sensitive text matched the redaction pattern.");
+            if (step.FailIfNoMatches) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_NoRedactionMatches"));
             return (png!, width, height);
         }
 
@@ -327,7 +329,7 @@ public static class RecipePipelineRunner
 
     private static Bitmap ResizeBitmap(Bitmap source, int targetWidth, int targetHeight)
     {
-        if (targetWidth <= 0 && targetHeight <= 0) throw new InvalidOperationException("Resize requires width and/or height.");
+        if (targetWidth <= 0 && targetHeight <= 0) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_ResizeRequired"));
         double aspect = source.Width / (double)Math.Max(1, source.Height);
         int w = targetWidth > 0 ? targetWidth : (int)Math.Round(targetHeight * aspect);
         int h = targetHeight > 0 ? targetHeight : (int)Math.Round(targetWidth / aspect);

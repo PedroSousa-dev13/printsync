@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Config;
 
@@ -77,12 +78,12 @@ public static class ProfileService
         string json = File.ReadAllText(path);
         JsonNode? node = JsonNode.Parse(json);
         if (node is not JsonObject obj)
-            throw new InvalidDataException("Profile must be a JSON object.");
+            throw new InvalidDataException(Localizer.Instance.Get("Error_ProfileNotJsonObject"));
 
         JsonObject clean = ScrubSecrets(obj);
         AppSettings? settings = JsonSerializer.Deserialize<AppSettings>(clean.ToJsonString());
         if (settings is null)
-            throw new InvalidDataException("Profile could not be parsed as PrintSync settings.");
+            throw new InvalidDataException(Localizer.Instance.Get("Error_ProfileInvalidSettings"));
         return settings;
     }
 

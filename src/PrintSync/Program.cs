@@ -13,6 +13,7 @@ using PrintSync.Services.Cli;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Export;
 using PrintSync.Services.Ipc;
+using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Mcp;
 using PrintSync.Services.Ocr;
@@ -133,8 +134,10 @@ public static class Program
                 }
 
                 if (response is not null && response.Ok) return 0;
+                try { Localizer.Instance.SetLanguagePreference(AppSettings.Load().Language); }
+                catch (Exception ex) { AppLog.Warn("Could not load the language preference for the duplicate-instance dialog", ex); }
                 MessageBox.Show(
-                    "PrintSync is already running, but it did not respond to the request. Please try again from the system tray.",
+                    Localizer.Instance.Get("Program_AlreadyRunningNoResponse"),
                     "PrintSync", MessageBoxButton.OK, MessageBoxImage.Information);
                 return 1;
             }
@@ -262,7 +265,7 @@ public static class Program
             case "clipboard":
             {
                 byte[]? png = await ClipboardHelper.TryGetImageAsync().ConfigureAwait(false);
-                if (png is null || png.Length == 0) throw new InvalidOperationException("The clipboard does not contain an image.");
+                if (png is null || png.Length == 0) throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_ClipboardNoImage"));
                 return new Bitmap(new MemoryStream(png, writable: false));
             }
             case "last_region":
@@ -270,7 +273,7 @@ public static class Program
             case "fullscreen":
                 return ScreenCapture.CaptureVirtualScreen();
             default:
-                throw new InvalidOperationException("Interactive capture requires the PrintSync desktop app to be running.");
+                throw new InvalidOperationException(Localizer.Instance.Get("Recipe_Error_InteractiveCaptureRequiresDesktop"));
         }
     }
 

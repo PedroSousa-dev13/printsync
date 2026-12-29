@@ -96,14 +96,16 @@ public partial class ToastNotificationWindow : Window
     {
         e.Handled = true;
         CloseToast();
-        try { _openInEditor?.Invoke(); } catch { }
+        try { _openInEditor?.Invoke(); }
+        catch (Exception ex) { Services.Logging.AppLog.Warn("Toast open-in-editor action failed", ex); }
     }
 
     private void Folder_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
         CloseToast();
-        try { _revealFile?.Invoke(); } catch { }
+        try { _revealFile?.Invoke(); }
+        catch (Exception ex) { Services.Logging.AppLog.Warn("Toast reveal-file action failed", ex); }
     }
 
     private async void CopyLink_Click(object sender, RoutedEventArgs e)
@@ -137,7 +139,8 @@ public partial class ToastNotificationWindow : Window
         }
 
         CloseToast();
-        try { _bodyClickAction?.Invoke(); } catch { }
+        try { _bodyClickAction?.Invoke(); }
+        catch (Exception ex) { Services.Logging.AppLog.Warn("Toast body-click action failed", ex); }
     }
 
     public void CloseToast()
@@ -211,7 +214,7 @@ public static class ToastManager
                     else if (Directory.Exists(target))
                         Process.Start("explorer.exe", $"\"{target}\"");
                 }
-                catch { }
+                catch (Exception ex) { Services.Logging.AppLog.Warn("Could not open the capture location in Explorer", ex); }
             }
 
             Action? bodyClick = AppSettings.NormalizeNotificationClickAction(settings.NotificationClickAction) switch

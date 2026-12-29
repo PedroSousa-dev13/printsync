@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Video;
 
@@ -78,6 +79,6 @@ internal static class WasapiInterop
 
     public static void CheckHr(int hr, string operation)
     {
-        if (hr < 0) throw new COMException($"{operation} failed with HRESULT 0x{hr:X8}", hr);
+        if (hr < 0) throw new COMException(Localizer.Instance.Format("Error_VideoOperationFailed", operation, hr.ToString("X8")), hr);
     }
 }

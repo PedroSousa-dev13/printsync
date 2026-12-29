@@ -400,6 +400,9 @@ public sealed class AppSettings
     /// <summary>Duration in seconds for animated GIF screen recordings (3, 5 or 8).</summary>
     public int GifDurationSeconds { get; set; } = 5;
 
+    /// <summary>Launch PrintSync automatically when signing in to Windows (enabled by default).</summary>
+    public bool RunAtStartup { get; set; } = true;
+
     /// <summary>True when PrintSync should own the Print Screen key.</summary>
     public bool UsePrintScreenKey { get; set; }
 

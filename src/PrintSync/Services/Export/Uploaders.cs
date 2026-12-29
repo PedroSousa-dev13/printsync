@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using PrintSync.Services.Localization;
 
 namespace PrintSync.Services.Export;
 
@@ -99,7 +100,9 @@ public sealed class UploadService : IDisposable
 
     public async Task<UploadResult> UploadHttpAsync(HttpUploadConfig config, UploadRequest request, CancellationToken cancellationToken = default)
     {
-        Uri uri = RequireUri(config.Url, "HTTP upload URL");
+        Uri uri = RequireUri(config.Url,
+            Localizer.Instance.Get("Upload_LabelHttp"),
+            Localizer.Instance.Get("Upload_Error_HttpUrlMissing"));
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(request.Data);
         file.Headers.ContentType = new MediaTypeHeaderValue(request.MimeType);
@@ -111,14 +114,16 @@ public sealed class UploadService : IDisposable
 
         using HttpResponseMessage response = await _http.SendAsync(message, cancellationToken);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureSuccess(response, body, "HTTP upload");
+        EnsureSuccess(response, body, Localizer.Instance.Get("Upload_LabelHttp"));
         string url = TryParseUrl(body) ?? response.Headers.Location?.ToString() ?? "";
         return new UploadResult(url, "HTTP", (int)response.StatusCode);
     }
 
     public async Task<UploadResult> UploadWebhookAsync(WebhookUploadConfig config, UploadRequest request, CancellationToken cancellationToken = default)
     {
-        Uri uri = RequireUri(config.Url, "webhook URL");
+        Uri uri = RequireUri(config.Url,
+            Localizer.Instance.Get("Upload_LabelWebhook"),
+            Localizer.Instance.Get("Upload_Error_WebhookUrlMissing"));
         string dataUri = $"data:{request.MimeType};base64,{Convert.ToBase64String(request.Data)}";
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -138,19 +143,21 @@ public sealed class UploadService : IDisposable
 
         using HttpResponseMessage response = await _http.SendAsync(message, cancellationToken);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureSuccess(response, body, "Webhook upload");
+        EnsureSuccess(response, body, Localizer.Instance.Get("Upload_LabelWebhook"));
         string url = TryParseUrl(body) ?? response.Headers.Location?.ToString() ?? "";
         return new UploadResult(url, "Webhook", (int)response.StatusCode);
     }
 
     public async Task<UploadResult> UploadS3Async(S3UploadConfig config, UploadRequest request, CancellationToken cancellationToken = default)
     {
-        Uri endpoint = RequireUri(config.Endpoint, "S3 endpoint");
+        Uri endpoint = RequireUri(config.Endpoint,
+            Localizer.Instance.Get("Upload_LabelS3"),
+            Localizer.Instance.Get("Upload_Error_S3EndpointMissing"));
         string region = string.IsNullOrWhiteSpace(config.Region) ? "us-east-1" : config.Region.Trim();
         string bucket = config.Bucket.Trim().Trim('/');
-        if (bucket.Length == 0) throw new InvalidOperationException("S3 bucket is not configured.");
+        if (bucket.Length == 0) throw new InvalidOperationException(Localizer.Instance.Get("Upload_Error_S3BucketMissing"));
         if (string.IsNullOrWhiteSpace(config.AccessKey) || string.IsNullOrWhiteSpace(config.SecretKey))
-            throw new InvalidOperationException("S3 access key and secret key are required.");
+            throw new InvalidOperationException(Localizer.Instance.Get("Upload_Error_S3CredentialsMissing"));
 
         string key = CombineKey(config.KeyPrefix, request.FileName);
         string encodedKey = string.Join("/", key.Split('/').Select(Uri.EscapeDataString));
@@ -198,7 +205,7 @@ public sealed class UploadService : IDisposable
 
         using HttpResponseMessage response = await _http.SendAsync(message, cancellationToken);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
-        EnsureSuccess(response, body, "S3 upload");
+        EnsureSuccess(response, body, Localizer.Instance.Get("Upload_LabelS3"));
 
         string publicBase = config.PublicBaseUrl.Trim().TrimEnd('/');
         string url = publicBase.Length > 0
@@ -209,11 +216,11 @@ public sealed class UploadService : IDisposable
 
     public void Dispose() => _http.Dispose();
 
-    private static Uri RequireUri(string? raw, string label)
+    private static Uri RequireUri(string? raw, string label, string missingMessage)
     {
-        if (string.IsNullOrWhiteSpace(raw)) throw new InvalidOperationException($"{label} is not configured.");
+        if (string.IsNullOrWhiteSpace(raw)) throw new InvalidOperationException(missingMessage);
         if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out Uri? uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw new InvalidOperationException($"{label} must be an absolute http(s) URL.");
+            throw new InvalidOperationException(Localizer.Instance.Format("Error_UrlMustBeHttp", label));
         return uri;
     }
 
@@ -222,7 +229,7 @@ public sealed class UploadService : IDisposable
         string cleanName = fileName.Trim().TrimStart('/');
         string cleanPrefix = (prefix ?? "").Trim().Trim('/');
         string key = cleanPrefix.Length == 0 ? cleanName : $"{cleanPrefix}/{cleanName}";
-        if (key.Length == 0) throw new InvalidOperationException("Upload file name is empty.");
+        if (key.Length == 0) throw new InvalidOperationException(Localizer.Instance.Get("Upload_Error_FileNameEmpty"));
         return key;
     }
 
@@ -231,7 +238,8 @@ public sealed class UploadService : IDisposable
         if (response.IsSuccessStatusCode) return;
         string snippet = body.Length > 300 ? body[..300] + "…" : body;
         string suffix = string.IsNullOrWhiteSpace(snippet) ? "" : $" · {snippet}";
-        throw new InvalidOperationException($"{label} failed ({(int)response.StatusCode} {response.ReasonPhrase}){suffix}");
+        throw new InvalidOperationException(Localizer.Instance.Format(
+            "Upload_Error_Failed", label, (int)response.StatusCode, response.ReasonPhrase ?? "", suffix));
     }
 
     private static string? TryParseUrl(string body)

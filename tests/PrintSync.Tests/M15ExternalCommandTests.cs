@@ -255,4 +255,36 @@ public sealed class M15ExternalCommandTests
         Assert.Contains(handlers, h => h.Id == "external:paint");
         Assert.Contains(handlers, h => h.Id == "external:hidden"); // invocable in recipes even if hidden from menu
     }
+
+    [Fact]
+    public void CleanupOldTempFiles_DeletesOnlyExpiredCommandImagesAndIgnoresMissingDirectory()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "PrintSync-ExtCmdCleanup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string oldFile = Path.Combine(dir, "cmd-old.png");
+            string freshFile = Path.Combine(dir, "cmd-fresh.png");
+            string otherFile = Path.Combine(dir, "keep.txt");
+            File.WriteAllBytes(oldFile, [1, 2, 3]);
+            File.WriteAllBytes(freshFile, [4, 5, 6]);
+            File.WriteAllBytes(otherFile, [7, 8, 9]);
+            DateTime oldTime = DateTime.UtcNow.AddDays(-2);
+            File.SetLastWriteTimeUtc(oldFile, oldTime);
+            File.SetLastWriteTimeUtc(otherFile, oldTime);
+
+            ExternalCommandOutcomeProcessor.CleanupOldTempFiles(dir);
+
+            Assert.False(File.Exists(oldFile));
+            Assert.True(File.Exists(freshFile));
+            Assert.True(File.Exists(otherFile));
+
+            // Missing directories must be a silent no-op (first run or removed temp folders).
+            ExternalCommandOutcomeProcessor.CleanupOldTempFiles(Path.Combine(dir, "does-not-exist"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 }
