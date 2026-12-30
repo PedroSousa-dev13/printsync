@@ -5,7 +5,7 @@
         Title="{local:Loc Quality_Title}" Width="420" Height="240" MinWidth="420"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource Surface}">
         <Grid Margin="20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -13,8 +13,8 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource CloseButton}" AutomationProperties.Name="{local:Loc Dialog_Close}" ToolTip="{local:Loc Dialog_Close}" Click="Cancel_Click"/>
                 <TextBlock Text="{local:Loc Quality_Title}" FontSize="17" FontFamily="Segoe UI Semibold" VerticalAlignment="Center"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource WindowButton}" Content="✕" Click="Cancel_Click"/>
             </DockPanel>
             <StackPanel Grid.Row="1" Margin="0,20,0,10">
                 <DockPanel Margin="0,0,0,8">

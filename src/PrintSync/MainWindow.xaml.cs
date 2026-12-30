@@ -156,11 +156,12 @@ public partial class MainWindow : Window
             () => _settings);
 
         UpdateDelayUi();
+        UpdateHotkeyUi();
         Loc.LanguageChanged += (_, _) =>
         {
             UpdateDelayUi();
             UpdateHotkeyUi();
-            if (_lastPng is null) CaptureInfo.Text = Loc.Get("Status_ReadyLibrary");
+            ApplyRecentFilter();
         };
     }
 
@@ -454,7 +455,11 @@ public partial class MainWindow : Window
     {
         var (region, full, window) = _settings.Hotkeys.Resolve();
         StatusText.Text = Loc.Get("Status_ReadyLibrary");
-        EmptySubtitle.Text = Loc.Format("Empty_Subtitle", region.ToString());
+        EmptySubtitle.Text = _settings.HotkeysEnabled
+            ? Loc.Format("Empty_Subtitle", region.ToString())
+            : Loc.Get("Empty_NoHotkeys");
+        RegionHotkeyHint.Visibility = FullscreenHotkeyHint.Visibility = WindowHotkeyHint.Visibility =
+            _settings.HotkeysEnabled ? Visibility.Visible : Visibility.Collapsed;
         RegionHotkeyHint.Text = region.ToString();
         FullscreenHotkeyHint.Text = full.ToString();
         WindowHotkeyHint.Text = window.ToString();
@@ -884,10 +889,13 @@ public partial class MainWindow : Window
 
     private void UpdateDelayUi()
     {
-        string label = _settings.DelayMilliseconds > 0 && _settings.DelayMilliseconds % 1000 != 0
-            ? _settings.DelayMilliseconds + " ms"
-            : _settings.DelaySeconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_Seconds", _settings.DelaySeconds);
-        DelayButtonText.Text = Loc.Format("Delay_Value", label);
+        int delay = _settings.EffectiveDelayMilliseconds;
+        DelayButtonText.Text = delay switch
+        {
+            0 => Loc.Get("Capture_NoDelay"),
+            _ when delay % 1000 != 0 => $"{delay} ms",
+            _ => Loc.Format("Delay_Seconds", delay / 1000)
+        };
     }
 
     private void SaveSettings()
@@ -1183,13 +1191,19 @@ public partial class MainWindow : Window
     private void UpdateWindowStateButton()
     {
         if (WindowStateButton is null) return;
-        WindowStateButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
+        WindowStateButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
         WindowStateButton.ToolTip = Loc.Get("Tooltip_MaximizeRestore");
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
+
+    private void QuickPreferences_Click(object sender, RoutedEventArgs e) => OpenQuickPreferences();
+
+    private void OpenImage_Click(object sender, RoutedEventArgs e) => OpenImageFileFromDialog();
+
+    private async void PasteImage_Click(object sender, RoutedEventArgs e) => await CaptureClipboardImageAsync();
 
     private async void RegionCapture_Click(object sender, RoutedEventArgs e) => await StartRegionCaptureAsync();
 
@@ -2289,10 +2303,6 @@ public partial class MainWindow : Window
         // A fresh capture should always be visible: drop any active search filter.
         if (SearchBox.Text.Length > 0) SearchBox.Text = string.Empty;
         else ApplyRecentFilter();
-
-        _suppressSelection = true;
-        RecentList.SelectedIndex = _recent.Count > 0 ? 0 : -1;
-        _suppressSelection = false;
     }
 
     private void PresentPng(byte[] png, string info, string status)
@@ -2312,7 +2322,9 @@ public partial class MainWindow : Window
 
     private void UpdateUploadButton()
     {
-        UploadButton.IsEnabled = _lastPng is not null && !_uploadBusy && UploadService.IsConfigured(_settings);
+        bool configured = UploadService.IsConfigured(_settings);
+        UploadButton.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+        UploadButton.IsEnabled = _lastPng is not null && !_uploadBusy && configured;
     }
 
     private void UpdatePrintButton()
@@ -2327,7 +2339,7 @@ public partial class MainWindow : Window
         HideQrBanner();
         PreviewImage.Source = null;
         EmptyState.Visibility = Visibility.Visible;
-        CaptureInfo.Text = Loc.Get("Status_ReadyLibrary");
+        CaptureInfo.Text = "";
         CopyButton.IsEnabled = false;
         SaveButton.IsEnabled = false;
         EditButton.IsEnabled = false;
@@ -2384,7 +2396,18 @@ public partial class MainWindow : Window
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && e.Key == Key.P)
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && SearchBox.IsKeyboardFocusWithin && SearchBox.Text.Length > 0)
+        {
+            SearchBox.Clear();
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && e.Key == Key.P)
         {
             Print_Click(sender, e);
             e.Handled = true;
@@ -3152,8 +3175,15 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ClearRecentSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
+
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        ClearRecentSearch.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ApplyRecentFilter();
     }
@@ -3168,9 +3198,14 @@ public partial class MainWindow : Window
             : _allRecent.Where(r => LibraryFilter.Matches(r.OcrText, r.Title, r.Mode, r.FilePath, r.Timestamp, normalizedQuery));
 
         _suppressSelection = true;
-        _recent.Clear();
-        foreach (RecentItem item in matches) _recent.Add(item);
-        _suppressSelection = false;
+        try
+        {
+            _recent.Clear();
+            foreach (RecentItem item in matches) _recent.Add(item);
+            if (_currentRecordId is long id)
+                RecentList.SelectedItem = _recent.FirstOrDefault(item => item.Id == id);
+        }
+        finally { _suppressSelection = false; }
 
         RecentCountText.Text = query.Length == 0
             ? _allRecent.Count.ToString()

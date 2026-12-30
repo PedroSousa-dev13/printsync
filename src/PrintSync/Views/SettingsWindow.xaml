@@ -2,11 +2,12 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PrintSync.Services.Localization"
+        xmlns:services="clr-namespace:PrintSync.Services"
         xmlns:controls="clr-namespace:PrintSync.Controls"
-        Title="PrintSync" Icon="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Width="1060" Height="780" MinWidth="900" MinHeight="600"
+        Title="{local:Loc Settings_Title}" Icon="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Width="1060" Height="780" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        FontFamily="Segoe UI" Foreground="{DynamicResource Text}" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        FontFamily="Segoe UI" FontSize="13" Foreground="{DynamicResource Text}" UseLayoutRounding="True" SnapsToDevicePixels="True"
         PreviewKeyDown="Window_PreviewKeyDown"
         SourceInitialized="SettingsWindow_SourceInitialized">
     <Window.Resources>
@@ -22,11 +23,13 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="230" Margin="0,48,0,0" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource Line}"
-                                    BorderThickness="1" CornerRadius="5" Padding="6">
-                                <TabPanel x:Name="HeaderPanel" IsItemsHost="True" KeyboardNavigation.TabIndex="1" VerticalAlignment="Top"/>
+                            <Border Grid.Column="0" Width="242" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource Line}"
+                                    BorderThickness="0,0,1,0" Padding="10,66,8,12">
+                                <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <TabPanel x:Name="HeaderPanel" IsItemsHost="True" KeyboardNavigation.TabIndex="1" VerticalAlignment="Top"/>
+                                </ScrollViewer>
                             </Border>
-                            <Grid Grid.Column="1" Margin="22,0,0,0">
+                            <Grid Grid.Column="1" Margin="0">
                                 <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
                                 <TextBlock x:Name="EmptySearchMessage" Text="{local:Loc Settings_SearchNoResults}"
                                            Foreground="{DynamicResource Muted}" FontSize="14" TextWrapping="Wrap"
@@ -48,11 +51,12 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Margin" Value="2,2,4,2"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="tab" Background="Transparent" CornerRadius="4" Padding="10,9" SnapsToDevicePixels="True">
+                        <Border x:Name="tab" Background="Transparent" CornerRadius="4" Padding="12,10" SnapsToDevicePixels="True">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -61,11 +65,12 @@
                                 </Grid.ColumnDefinitions>
                                 <Path x:Name="Icon" Grid.Column="0" Data="{Binding Path=Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                       Width="15" Height="15" Stretch="Uniform"
-                                      Stroke="{DynamicResource Muted}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Stroke="{DynamicResource Muted}" StrokeThickness="1.55" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <ContentPresenter x:Name="HeaderText" Grid.Column="1" ContentSource="Header" VerticalAlignment="Center"
-                                                  TextElement.Foreground="{DynamicResource Text}" TextElement.FontSize="12.5"/>
-                                <Border x:Name="Indicator" Grid.Column="2" Width="3" Height="16" CornerRadius="1.5" Background="Transparent" Margin="6,0,0,0"/>
+                                <TextBlock x:Name="HeaderText" Grid.Column="1" Text="{TemplateBinding Header}" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Text}" TextWrapping="Wrap" FontSize="13"/>
+                                <Border x:Name="Indicator" Width="3" Height="18" CornerRadius="1.5" Background="Transparent"
+                                        HorizontalAlignment="Left" Margin="-12,0,0,0"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -76,8 +81,8 @@
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="tab" Property="Background" Value="{DynamicResource AccentSurface}"/>
                                 <Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="HeaderText" Property="TextElement.Foreground" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="HeaderText" Property="TextElement.FontWeight" Value="SemiBold"/>
+                                <Setter TargetName="HeaderText" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="HeaderText" Property="FontWeight" Value="SemiBold"/>
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource Accent}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -97,7 +102,7 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
         <Style x:Key="PageSubtitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,4,0,16"/>
@@ -106,9 +111,9 @@
             <Setter Property="Background" Value="{DynamicResource Surface}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="18,14"/>
-            <Setter Property="Margin" Value="0,0,0,14"/>
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="Padding" Value="18,16"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
         <Style x:Key="CardTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14"/>
@@ -124,13 +129,14 @@
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
         <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,8,0,5"/>
         </Style>
         <Style x:Key="HintText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,4,0,8"/>
@@ -140,103 +146,50 @@
         <Style TargetType="TextBox" BasedOn="{StaticResource BaseTextBoxStyle}">
             <Setter Property="MinHeight" Value="32"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
         <Style TargetType="PasswordBox" BasedOn="{StaticResource BasePasswordBoxStyle}">
             <Setter Property="MinHeight" Value="32"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
         <Style TargetType="ComboBox" BasedOn="{StaticResource BaseComboBoxStyle}">
             <Setter Property="MinHeight" Value="32"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
         <Style x:Key="SettingsGhostAction" TargetType="Button" BasedOn="{StaticResource GhostAction}">
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Padding" Value="12,6"/>
             <Setter Property="Margin" Value="0,0,8,6"/>
         </Style>
         <Style x:Key="SettingsPrimaryAction" TargetType="Button" BasedOn="{StaticResource PrimaryAction}">
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Padding" Value="14,7"/>
             <Setter Property="Margin" Value="0,0,8,6"/>
         </Style>
         <Style x:Key="SettingsChipRadio" TargetType="RadioButton" BasedOn="{StaticResource ChipRadio}">
             <Setter Property="Margin" Value="0,0,8,6"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
 
-        <!-- Full-width toggle row: label left, switch right -->
-        <Style x:Key="RowToggle" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,7"/>
-            <Setter Property="Template">
+        <Style x:Key="ThemeOption" TargetType="RadioButton" BasedOn="{StaticResource SettingsChipRadio}">
+            <Setter Property="ContentTemplate">
                 <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <Grid Background="Transparent">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{TemplateBinding Content}" TextWrapping="Wrap"
-                                       Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" VerticalAlignment="Center"/>
-                            <Border x:Name="track" Grid.Column="1" Width="38" Height="22" CornerRadius="11"
-                                    Background="{DynamicResource LineStrong}" VerticalAlignment="Center" Margin="16,0,0,0">
-                                <Ellipse x:Name="knob" Width="16" Height="16" Fill="{DynamicResource Muted}" HorizontalAlignment="Left" Margin="3,0,0,0"/>
-                            </Border>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="track" Property="Background" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="knob" Property="Fill" Value="{DynamicResource AccentForeground}"/>
-                                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
-                                <Setter TargetName="knob" Property="Margin" Value="0,0,3,0"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"
+                                       Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="{Binding}"/>
+                        </StackPanel>
+                    </DataTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
         <!-- Compact checkbox for format choices -->
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
+        <Style TargetType="CheckBox" BasedOn="{StaticResource OptionCheck}">
             <Setter Property="Margin" Value="0,4,20,4"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="box" Width="17" Height="17" CornerRadius="3" Background="{DynamicResource InputBackground}"
-                                    BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" VerticalAlignment="Center">
-                                <Path x:Name="check" Data="M 3.5 8.5 L 7 12 L 13 4.5" Stroke="{DynamicResource AccentForeground}" StrokeThickness="2"
-                                      Visibility="Collapsed" Stretch="Uniform" Margin="2"/>
-                            </Border>
-                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="box" Property="Background" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <!-- Themed lists (no default WPF blue selection) -->
@@ -244,7 +197,7 @@
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
             <Setter Property="Padding" Value="10,6"/>
             <Setter Property="Margin" Value="0,1"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -302,49 +255,41 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Padding="22,16">
+    <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="7">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="40"/>
+                <RowDefinition Height="50"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Title bar -->
-            <DockPanel Grid.Row="0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Margin="0,0,0,14">
-                <Button DockPanel.Dock="Right" Style="{StaticResource WindowButton}" Content="✕" Click="Cancel_Click" HorizontalAlignment="Right" VerticalAlignment="Top"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Width="22" Height="22" Margin="0,0,10,0"/>
-                    <TextBlock Text="{local:Loc Settings_Title}" FontFamily="Segoe UI Semibold" FontSize="19" VerticalAlignment="Center"/>
-                </StackPanel>
-            </DockPanel>
-
-            <!-- Body: left rail (search + navigation) and tab content -->
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" CornerRadius="7,7,0,0">
+                <DockPanel MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Background="Transparent" Margin="18,0,6,0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource CloseButton}" Click="Cancel_Click"
+                            ToolTip="{local:Loc Dialog_Close}" AutomationProperties.Name="{local:Loc Dialog_Close}"/>
+                    <Image Source="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Width="23" Height="23" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="{local:Loc Settings_Title}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
             <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="236"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <!-- Search input sits directly above the navigation rail -->
-                <Grid Grid.Column="0" Width="230" HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="2">
+                <Grid Width="210" Margin="16,18,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="2">
                     <TextBox x:Name="SettingsSearchBox" TextChanged="SettingsSearchBox_TextChanged"
-                             Padding="30,7,30,7" ToolTip="{local:Loc Settings_SearchPlaceholder}" MinHeight="34"/>
-                    <Path Data="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35"
-                          Stroke="{DynamicResource Muted}" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform"
-                          HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                             Padding="32,6,30,6" ToolTip="{local:Loc Settings_SearchPlaceholder}" MinHeight="34"
+                             AutomationProperties.Name="{local:Loc Settings_SearchPlaceholder}"/>
+                    <Path Style="{StaticResource LineIcon}" Data="{StaticResource IconSearch}" Stroke="{DynamicResource Muted}" Width="14" Height="14"
+                          HorizontalAlignment="Left" Margin="11,0,0,0" IsHitTestVisible="False"/>
                     <TextBlock x:Name="SettingsSearchPlaceholder" Text="{local:Loc Settings_SearchPlaceholder}"
-                               Foreground="{DynamicResource Dim}" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False" Margin="30,0,0,0"/>
-                    <Button x:Name="SettingsSearchClearButton" Content="✕" HorizontalAlignment="Right" VerticalAlignment="Center"
-                            Style="{StaticResource WindowButton}" Width="26" Height="26" FontSize="10" Margin="0,0,4,0"
-                            Visibility="Collapsed" Click="ClearSearch_Click" IsTabStop="False"/>
+                               Foreground="{DynamicResource Muted}" FontSize="12.5" VerticalAlignment="Center" IsHitTestVisible="False" Margin="33,0,0,0"/>
+                    <Button x:Name="SettingsSearchClearButton" Content="&#xE711;" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            ToolTip="{local:Loc Search_Clear}" AutomationProperties.Name="{local:Loc Search_Clear}"
+                            Style="{StaticResource CaptionButton}" Width="26" Height="26" Margin="0,0,4,0"
+                            Visibility="Collapsed" Click="ClearSearch_Click"/>
                 </Grid>
-
-                <TabControl x:Name="SettingsTabs" Grid.Column="0" Grid.ColumnSpan="2" Style="{StaticResource SettingsTabControl}" TabStripPlacement="Left">
+                <TabControl x:Name="SettingsTabs" Style="{StaticResource SettingsTabControl}" TabStripPlacement="Left">
                         <!-- 0. General -->
                         <TabItem Header="{local:Loc Settings_TabGeneral}" Tag="M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabGeneral}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageGeneralSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -355,15 +300,15 @@
                                             <WrapPanel>
                                                 <RadioButton x:Name="LangSystem" Style="{StaticResource SettingsChipRadio}" GroupName="UiLanguage" Content="{local:Loc Settings_LanguageSystem}"/>
                                                 <RadioButton x:Name="LangEn" Style="{StaticResource SettingsChipRadio}" GroupName="UiLanguage" Content="English"/>
-                                                <RadioButton x:Name="LangPt" Style="{StaticResource SettingsChipRadio}" GroupName="UiLanguage" Content="Português (pt-PT)"/>
+                                                <RadioButton x:Name="LangPt" Style="{StaticResource SettingsChipRadio}" GroupName="UiLanguage" Content="Português"/>
                                             </WrapPanel>
                                             <TextBlock Text="{local:Loc Settings_LanguageHint}" Style="{StaticResource HintText}"/>
 
                                             <TextBlock Text="{local:Loc Settings_Theme}" Style="{StaticResource FieldLabel}" Margin="0,12,0,5"/>
                                             <WrapPanel>
-                                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource SettingsChipRadio}" GroupName="UiTheme" Content="{local:Loc Settings_ThemeSystem}"/>
-                                                <RadioButton x:Name="ThemeDark" Style="{StaticResource SettingsChipRadio}" GroupName="UiTheme" Content="{local:Loc Settings_ThemeDark}"/>
-                                                <RadioButton x:Name="ThemeLight" Style="{StaticResource SettingsChipRadio}" GroupName="UiTheme" Content="{local:Loc Settings_ThemeLight}"/>
+                                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource ThemeOption}" GroupName="UiTheme" Content="{local:Loc Settings_ThemeSystem}" Tag="&#xE7F4;"/>
+                                                <RadioButton x:Name="ThemeDark" Style="{StaticResource ThemeOption}" GroupName="UiTheme" Content="{local:Loc Settings_ThemeDark}" Tag="&#xE708;"/>
+                                                <RadioButton x:Name="ThemeLight" Style="{StaticResource ThemeOption}" GroupName="UiTheme" Content="{local:Loc Settings_ThemeLight}" Tag="&#xE706;"/>
                                             </WrapPanel>
                                             <TextBlock Text="{local:Loc Settings_ThemeHint}" Style="{StaticResource HintText}" Margin="0,4,0,0"/>
                                         </StackPanel>
@@ -404,7 +349,6 @@
                                                 <Button Style="{StaticResource SettingsGhostAction}" Content="{local:Loc Settings_ImportProfile}" Click="ImportProfile_Click"/>
                                             </WrapPanel>
                                             <TextBlock Text="{local:Loc Settings_ProfileHint}" Style="{StaticResource HintText}"/>
-                                            <TextBlock Text="{local:Loc Settings_ImportGreenshot}" Style="{StaticResource FieldLabel}" Margin="0,10,0,4"/>
                                             <Button Style="{StaticResource SettingsGhostAction}" HorizontalAlignment="Left"
                                                     Content="{local:Loc Settings_ImportGreenshot}" Click="ImportGreenshot_Click"/>
                                             <TextBlock Text="{local:Loc Settings_ImportGreenshotHint}" Style="{StaticResource HintText}" Margin="0,4,0,0"/>
@@ -430,7 +374,7 @@
                         <!-- 1. Capture -->
                         <TabItem Header="{local:Loc Settings_TabCapture}" Tag="M6 2v14a2 2 0 0 0 2 2h14 M2 6h14a2 2 0 0 1 2 2v14">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabCapture}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageCaptureSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -444,6 +388,7 @@
                                                 <RadioButton x:Name="Delay3" Style="{StaticResource SettingsChipRadio}" Content="3 s" GroupName="Delay"/>
                                                 <RadioButton x:Name="Delay5" Style="{StaticResource SettingsChipRadio}" Content="5 s" GroupName="Delay"/>
                                                 <RadioButton x:Name="Delay10" Style="{StaticResource SettingsChipRadio}" Content="10 s" GroupName="Delay"/>
+                                                <RadioButton x:Name="DelayCustom" Style="{StaticResource SettingsChipRadio}" Visibility="Collapsed" GroupName="Delay"/>
                                             </WrapPanel>
                                             <TextBlock Text="{local:Loc Settings_DelayHint}" Style="{StaticResource HintText}" Margin="0,4,0,0"/>
                                         </StackPanel>
@@ -653,7 +598,7 @@
                         <!-- 2. Hotkeys -->
                         <TabItem Header="{local:Loc Settings_TabHotkeys}" Tag="M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z M6 8h1 M10 8h1 M14 8h1 M18 8h1 M6 12h1 M10 12h1 M14 12h1 M18 12h1 M7 16h10">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabHotkeys}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageHotkeysSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -662,17 +607,17 @@
                                             <TextBlock Text="{local:Loc Settings_CardMainHotkeys}" Style="{StaticResource CardTitle}" Margin="0,0,0,10"/>
                                             <Grid Margin="0,5">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_HotkeyRegion}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_HotkeyRegion}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" MinHeight="34" x:Name="HotkeyRegionBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
                                             </Grid>
                                             <Grid Margin="0,5">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_HotkeyFullscreen}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_HotkeyFullscreen}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" MinHeight="34" x:Name="HotkeyFullscreenBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
                                             </Grid>
                                             <Grid Margin="0,5">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_HotkeyWindow}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_HotkeyWindow}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" MinHeight="34" x:Name="HotkeyWindowBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
                                             </Grid>
                                             <TextBlock Text="{local:Loc Settings_HotkeyHint}" Style="{StaticResource HintText}" Margin="0,8,0,0"/>
@@ -685,17 +630,17 @@
                                             <TextBlock Text="{local:Loc Settings_HotkeyExtraHint}" Style="{StaticResource CardSubtitle}"/>
                                             <Grid Margin="0,5">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_HotkeyLastRegion}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_HotkeyLastRegion}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" MinHeight="34" x:Name="HotkeyLastRegionBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
                                             </Grid>
                                             <Grid Margin="0,5">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_HotkeyActiveWindow}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_HotkeyActiveWindow}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" MinHeight="34" x:Name="HotkeyActiveWindowBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
                                             </Grid>
                                             <Grid Margin="0,5">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_HotkeyClipboardImage}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_HotkeyClipboardImage}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <controls:HotkeyCaptureBox Style="{StaticResource {x:Type TextBox}}" MinHeight="34" x:Name="HotkeyClipboardBox" Grid.Column="1" HorizontalContentAlignment="Center" FontFamily="Consolas" FontSize="12.5"/>
                                             </Grid>
                                             <TextBlock x:Name="HotkeyWarningText" Foreground="{DynamicResource Warning}" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
@@ -709,7 +654,7 @@
                         <!-- 3. Post-capture -->
                         <TabItem Header="{local:Loc Settings_TabPostCapture}" Tag="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2 M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z M9 13h6 M13 10l3 3-3 3">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabPostCapture}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PagePostSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -722,6 +667,36 @@
                                                 <ComboBoxItem x:Name="PostItemAuto" Tag="auto"/>
                                             </ComboBox>
                                             <TextBlock Text="{local:Loc Settings_PostCaptureModeHint}" Style="{StaticResource HintText}" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="{local:Loc Settings_ToastSection}" Style="{StaticResource CardTitle}"/>
+                                            <CheckBox x:Name="ShowToastToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_ShowToast}"/>
+                                            <Grid Margin="0,2,0,10" IsEnabled="{Binding IsChecked, ElementName=ShowToastToggle}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="2*"/>
+                                                    <ColumnDefinition Width="3*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,16,0">
+                                                    <TextBlock Text="{local:Loc Settings_ToastTimeout}" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="NotificationTimeoutBox" AutomationProperties.Name="{local:Loc Settings_ToastTimeout}"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="{local:Loc Settings_ToastClick}" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="NotificationClickBox" AutomationProperties.Name="{local:Loc Settings_ToastClick}">
+                                                        <ComboBoxItem Tag="open_in_explorer" Content="{local:Loc ToastClick_Explorer}"/>
+                                                        <ComboBoxItem Tag="open_in_editor" Content="{local:Loc ToastClick_Editor}"/>
+                                                        <ComboBoxItem Tag="none" Content="{local:Loc ToastClick_None}"/>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Button Style="{StaticResource SettingsGhostAction}" Content="{local:Loc Settings_ToastPreview}" Click="PreviewToast_Click"
+                                                    IsEnabled="{Binding IsChecked, ElementName=ShowToastToggle}" HorizontalAlignment="Left"/>
+                                            <CheckBox x:Name="PlayCameraSoundToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_PlayCameraSound}"/>
+                                            <TextBox x:Name="NotificationSoundBox" Margin="0,2,0,0" IsEnabled="{Binding IsChecked, ElementName=PlayCameraSoundToggle}"/>
+                                            <TextBlock Text="{local:Loc Settings_NotificationSoundHint}" Style="{StaticResource HintText}" Margin="0,4,0,0"/>
                                         </StackPanel>
                                     </Border>
 
@@ -761,8 +736,8 @@
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Import_FilePolicy}" Foreground="{DynamicResource Text}" FontSize="12.5" VerticalAlignment="Center"/>
-                                                <ComboBox x:Name="FilePolicyBox" Grid.Column="1" Width="210">
+                                                <TextBlock Text="{local:Loc Import_FilePolicy}" TextWrapping="Wrap" Foreground="{DynamicResource Text}" FontSize="12.5" VerticalAlignment="Center"/>
+                                                <ComboBox x:Name="FilePolicyBox" Grid.Column="1" Width="318">
                                                     <ComboBoxItem x:Name="PolicyAutoRenameItem" Tag="auto_rename"/>
                                                     <ComboBoxItem x:Name="PolicyOverwriteItem" Tag="overwrite"/>
                                                     <ComboBoxItem x:Name="PolicyAskItem" Tag="ask"/>
@@ -817,28 +792,6 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Style="{StaticResource Card}">
-                                        <StackPanel>
-                                            <TextBlock Text="{local:Loc Settings_ToastSection}" Style="{StaticResource CardTitle}" Margin="0,0,0,6"/>
-                                            <CheckBox x:Name="ShowToastToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_ShowToast}"/>
-                                            <Grid Margin="0,4,0,2">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="86"/><ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_ToastTimeout}" Foreground="{DynamicResource Text}" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap"/>
-                                                <TextBox x:Name="NotificationTimeoutBox" Grid.Column="1" Margin="0,0,10,0"/>
-                                                <ComboBox x:Name="NotificationClickBox" Grid.Column="2">
-                                                    <ComboBoxItem Tag="open_in_explorer" Content="{local:Loc ToastClick_Explorer}"/>
-                                                    <ComboBoxItem Tag="open_in_editor" Content="{local:Loc ToastClick_Editor}"/>
-                                                    <ComboBoxItem Tag="none" Content="{local:Loc ToastClick_None}"/>
-                                                </ComboBox>
-                                            </Grid>
-                                            <CheckBox x:Name="PlayCameraSoundToggle" Style="{StaticResource RowToggle}" Content="{local:Loc Settings_PlayCameraSound}"/>
-                                            <TextBox x:Name="NotificationSoundBox" Margin="0,2,0,0"/>
-                                            <TextBlock Text="{local:Loc Settings_NotificationSoundHint}" Style="{StaticResource HintText}" Margin="0,4,0,0"/>
-                                        </StackPanel>
-                                    </Border>
-
                                     <Border Style="{StaticResource Card}" Margin="0,0,0,0">
                                         <StackPanel>
                                             <TextBlock Text="{local:Loc Settings_TrayClicksSection}" Style="{StaticResource CardTitle}" Margin="0,0,0,6"/>
@@ -865,7 +818,7 @@
                         <!-- 4. Library & privacy -->
                         <TabItem Header="{local:Loc Settings_TabLibrary}" Tag="M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabLibrary}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageLibrarySubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -876,7 +829,7 @@
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{local:Loc Settings_MaxHistory}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{local:Loc Settings_MaxHistory}" Foreground="{DynamicResource Text}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                                 <ComboBox x:Name="MaxHistoryBox" Grid.Column="1" Width="120" IsEditable="True" HorizontalContentAlignment="Center">
                                                     <ComboBoxItem Content="50"/>
                                                     <ComboBoxItem Content="100"/>
@@ -925,7 +878,7 @@
                         <!-- 5. Recipes -->
                         <TabItem Header="{local:Loc Settings_TabRecipes}" Tag="M13 2L3 14h8l-1 8 10-12h-8l1-8z">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabRecipes}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageRecipesSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -973,7 +926,7 @@
                         <!-- 6. Save & upload -->
                         <TabItem Header="{local:Loc Settings_TabExport}" Tag="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabExport}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageExportSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -1113,7 +1066,7 @@
                         <!-- 7. External commands -->
                         <TabItem Header="{local:Loc Settings_TabCommands}" Tag="M4 17l6-6-6-6 M12 19h8">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabCommands}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PageCommandsSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -1192,7 +1145,7 @@
                         <!-- 8. Integrations -->
                         <TabItem Header="{local:Loc Settings_TabPlugins}" Tag="M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="2,0,6,12">
+                                <StackPanel Margin="24,18,20,20">
                                     <TextBlock Text="{local:Loc Settings_TabPlugins}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{local:Loc Settings_PagePluginsSubtitle}" Style="{StaticResource PageSubtitle}"/>
 
@@ -1377,12 +1330,23 @@
             </Grid>
 
             <!-- Footer -->
-            <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0">
+            <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,12" CornerRadius="0,0,7,7">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Static services:AppVersion.Current}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Muted}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Visibility, ElementName=SettingsSearchStatus}" Value="Visible">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock x:Name="SettingsSearchStatus" Foreground="{DynamicResource Muted}" FontSize="11.5" VerticalAlignment="Center"
                                TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,16,0"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">

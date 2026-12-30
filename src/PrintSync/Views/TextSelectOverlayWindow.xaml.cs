@@ -1,4 +1,3 @@
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -21,8 +20,8 @@ namespace PrintSync.Views;
 /// - Screen capture (full-screen frozen overlay): OCR lines are highlighted on hover; a single click
 ///   copies that line, dragging selects all lines whose center lies inside the rectangle, and the
 ///   overlay closes right after copying.
-/// - Area picker (after selecting a region in the editor/main window): lines are grouped phrases, the
-///   bottom panel shows the recognised text so the user can select any characters, copy them (button,
+/// - Area picker (after selecting a region in the editor/main window): lines are grouped phrases, Ctrl+click toggles lines.
+///   The bottom panel previews the exact selection for optional character-level refinement (button,
 ///   Ctrl+C or right-click) while the window stays open, and close when done.
 /// Includes the pixel magnifier.
 /// </summary>
@@ -46,10 +45,10 @@ public partial class TextSelectOverlayWindow : Window
     private const double MinPickerWidth = 460;
 
     private readonly List<OcrLine> _lines;
-    private readonly List<int> _lineStarts = [];
     private readonly bool _isScreenCapture;
     private readonly List<LineShape> _shapes = [];
-    private readonly HashSet<OcrLine> _selectedLines = [];
+    private readonly OcrLineSelection _selectedLines;
+    private bool _additive;
     private readonly double _imgWidth;
     private readonly double _imgHeight;
     private OcrLine? _hovered;
@@ -80,6 +79,7 @@ public partial class TextSelectOverlayWindow : Window
             .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.Text) && b.Width > 0 && b.Height > 0)
             .ToList();
         _lines = TextModeSelector.GroupLines(validBlocks);
+        _selectedLines = new OcrLineSelection(_lines);
         BackgroundImage.Source = screenshot;
         if (owner is not null) Owner = owner;
 
@@ -104,7 +104,7 @@ public partial class TextSelectOverlayWindow : Window
             HeaderHint.Text = Localizer.Instance.Get("TextMode_PickerHint");
             HintBanner.Visibility = Visibility.Collapsed;
             CopyPanel.Visibility = Visibility.Visible;
-            Magnifier.Attach(screenshot, 0, 0);
+            Cursor = Cursors.Arrow;
 
             Rect workArea = GetWorkArea(owner);
             double maxWidth = Math.Max(1, workArea.Width - 64 - CropFrameBorder * 2);
@@ -125,7 +125,7 @@ public partial class TextSelectOverlayWindow : Window
             Left = Math.Clamp(centerX - Width / 2, workArea.Left + 12, Math.Max(workArea.Left + 12, workArea.Right - Width - 12));
             Top = Math.Clamp(centerY - Height / 2, workArea.Top + 12, Math.Max(workArea.Top + 12, workArea.Bottom - Height - 12));
 
-            PopulateRecognizedText();
+            RefreshSelectedText();
             AttachTextContextMenu();
         }
 
@@ -183,31 +183,33 @@ public partial class TextSelectOverlayWindow : Window
         Brush textBrush = menu.Foreground;
 
         var copyItem = new MenuItem { Header = loc.Get("TextMode_Copy"), Foreground = textBrush };
+        menu.Opened += (_, _) => copyItem.IsEnabled = CopyButton.IsEnabled;
         copyItem.Click += (_, _) => _ = CopySelectionAsync();
         menu.Items.Add(copyItem);
 
         var selectAllItem = new MenuItem { Header = loc.Get("TextMode_SelectAll"), Foreground = textBrush };
-        selectAllItem.Click += (_, _) =>
-        {
-            RecognizedTextBox.Focus();
-            RecognizedTextBox.SelectAll();
-        };
+        selectAllItem.Click += (_, _) => SelectAllLines();
         menu.Items.Add(selectAllItem);
         RecognizedTextBox.ContextMenu = menu;
     }
 
-    private void PopulateRecognizedText()
+    private void SelectAllLines()
     {
-        var sb = new StringBuilder();
-        _lineStarts.Clear();
-        for (int i = 0; i < _lines.Count; i++)
-        {
-            if (i > 0) sb.Append("\r\n");
-            _lineStarts.Add(sb.Length);
-            sb.Append(_lines[i].Text);
-        }
-        RecognizedTextBox.Text = sb.ToString();
-        CopyStatusText.Text = Localizer.Instance.Get("TextMode_PickerStatus");
+        _selectedLines.Select(_lines, additive: false);
+        RefreshSelectedText();
+        RecognizedTextBox.Focus();
+        RecognizedTextBox.SelectAll();
+    }
+
+    private void RefreshSelectedText()
+    {
+        ApplyVisualStates();
+        RecognizedTextBox.Text = _selectedLines.Text;
+        RecognizedTextBox.Select(0, 0);
+        RecognizedTextBox.ScrollToHome();
+        CopyButton.IsEnabled = _selectedLines.Count > 0;
+        SelectionHint.Visibility = CopyButton.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        UpdateCopyStatus();
     }
 
     private Point ClampToImage(Point p) => new(
@@ -257,20 +259,23 @@ public partial class TextSelectOverlayWindow : Window
         if (_dragging)
         {
             (double ix, double iy) = DipToImage(_lastDip);
-            preview = TextModeSelector.SelectLinesByRectangle(_lines, _dragStartImg.X, _dragStartImg.Y, ix, iy).ToHashSet();
+            preview = TextModeSelector.SelectLinesByRectangle(_lines, _dragStartImg.X, _dragStartImg.Y, ix, iy, intersect: !_isScreenCapture).ToHashSet();
         }
         foreach (LineShape entry in _shapes)
         {
-            bool isSelected = preview is not null ? preview.Contains(entry.Line) : _selectedLines.Contains(entry.Line);
+            bool isSelected = preview is null ? _selectedLines.Contains(entry.Line)
+                : preview.Contains(entry.Line) || (_additive && _selectedLines.Contains(entry.Line));
             bool isHovered = ReferenceEquals(entry.Line, _hovered);
             entry.Shape.Fill = isSelected ? SelectedFill : isHovered ? HoverFill : NormalFill;
-            entry.Shape.Stroke = isSelected || isHovered ? HoverStroke : NormalStroke;
-            entry.Shape.StrokeThickness = isSelected || isHovered ? 2 : 1;
+            entry.Shape.Stroke = isSelected && !_isScreenCapture ? SystemColors.HighlightBrush
+                : isSelected || isHovered ? HoverStroke : NormalStroke;
+            entry.Shape.StrokeThickness = isSelected ? 2.5 : isHovered ? 2 : 1;
         }
     }
 
     private void UpdateMagnifier()
     {
+        if (!_isScreenCapture) return;
         if (ImageHost.ActualWidth < 1 || ImageHost.ActualHeight < 1) return;
         (double ix, double iy) = DipToImage(_lastDip);
         Magnifier.Visibility = Visibility.Visible;
@@ -333,6 +338,7 @@ public partial class TextSelectOverlayWindow : Window
 
         if (!inside)
         {
+            if (!_isScreenCapture) Root.Cursor = Cursors.Arrow;
             if (_hovered is not null)
             {
                 _hovered = null;
@@ -346,6 +352,7 @@ public partial class TextSelectOverlayWindow : Window
         if (!ReferenceEquals(hit, _hovered))
         {
             _hovered = hit;
+            if (!_isScreenCapture) Root.Cursor = hit is null ? Cursors.Arrow : Cursors.Hand;
             ApplyVisualStates();
         }
         UpdateMagnifier();
@@ -354,6 +361,7 @@ public partial class TextSelectOverlayWindow : Window
     private void Root_MouseLeave(object sender, MouseEventArgs e)
     {
         if (_leftDown || _dragging) return;
+        if (!_isScreenCapture) Root.Cursor = Cursors.Arrow;
         if (_hovered is not null)
         {
             _hovered = null;
@@ -369,6 +377,7 @@ public partial class TextSelectOverlayWindow : Window
         (double ix, double iy) = DipToImage(_downDip);
         _dragStartImg = new Point(ix, iy);
         _downLine = TextModeSelector.FindLineAt(_lines, ix, iy);
+        _additive = !_isScreenCapture && Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         _leftDown = true;
         _dragging = false;
         Root.CaptureMouse();
@@ -386,12 +395,11 @@ public partial class TextSelectOverlayWindow : Window
         {
             _dragging = false;
             SelectionRect.Visibility = Visibility.Collapsed;
-            List<OcrLine> selected = TextModeSelector.SelectLinesByRectangle(_lines, _dragStartImg.X, _dragStartImg.Y, ix, iy);
+            List<OcrLine> selected = TextModeSelector.SelectLinesByRectangle(_lines, _dragStartImg.X, _dragStartImg.Y, ix, iy, intersect: !_isScreenCapture);
             _hovered = null;
             _downLine = null;
             if (_isScreenCapture)
             {
-                _selectedLines.Clear();
                 ApplyVisualStates();
                 if (selected.Count == 0) return;
                 string text = string.Join(Environment.NewLine, selected.Select(l => l.Text));
@@ -400,16 +408,16 @@ public partial class TextSelectOverlayWindow : Window
                 DialogResult = true;
                 return;
             }
-            SelectLinesInTextBox(selected);
+            _selectedLines.Select(selected, _additive);
+            RefreshSelectedText();
             return;
         }
 
         OcrLine? clicked = _downLine ?? TextModeSelector.FindLineAt(_lines, ix, iy);
         _downLine = null;
-        if (clicked is null) return;
-
         if (_isScreenCapture)
         {
+            if (clicked is null) return;
             SelectedText = clicked.Text.Trim();
             if (SelectedText.Length == 0) return;
             DialogResult = true;
@@ -417,61 +425,22 @@ public partial class TextSelectOverlayWindow : Window
         }
 
         _hovered = null;
-        SelectLineInTextBox(clicked);
-    }
-
-    private void SelectLineInTextBox(OcrLine line)
-    {
-        _selectedLines.Clear();
-        _selectedLines.Add(line);
-        ApplyVisualStates();
-        int index = _lines.IndexOf(line);
-        if (index < 0 || index >= _lineStarts.Count) return;
-        int start = _lineStarts[index];
-        int available = Math.Max(0, RecognizedTextBox.Text.Length - start);
-        RecognizedTextBox.Select(start, Math.Min(line.Text.Length, available));
-        ScrollTextBoxTo(start);
-        RecognizedTextBox.Focus();
-    }
-
-    private void ScrollTextBoxTo(int charIndex)
-    {
-        int lineIndex = RecognizedTextBox.GetLineIndexFromCharacterIndex(charIndex);
-        if (lineIndex >= 0) RecognizedTextBox.ScrollToLine(lineIndex);
-    }
-
-    private void SelectLinesInTextBox(IReadOnlyList<OcrLine> lines)
-    {
-        _selectedLines.Clear();
-        foreach (OcrLine line in lines) _selectedLines.Add(line);
-        ApplyVisualStates();
-        if (lines.Count == 0 || _lineStarts.Count == 0) return;
-
-        int firstIdx = int.MaxValue, lastIdx = -1;
-        foreach (OcrLine line in lines)
-        {
-            int idx = _lines.IndexOf(line);
-            if (idx < 0) continue;
-            if (idx < firstIdx) firstIdx = idx;
-            if (idx > lastIdx) lastIdx = idx;
-        }
-        if (lastIdx < 0) return;
-
-        int start = _lineStarts[firstIdx];
-        int end = _lineStarts[lastIdx] + _lines[lastIdx].Text.Length;
-        int length = Math.Max(0, Math.Min(end, RecognizedTextBox.Text.Length) - start);
-        RecognizedTextBox.Select(start, length);
-        ScrollTextBoxTo(start);
-        RecognizedTextBox.Focus();
+        _selectedLines.Click(clicked, _additive);
+        RefreshSelectedText();
     }
 
     private void RecognizedTextBox_SelectionChanged(object sender, RoutedEventArgs e)
     {
-        if (_isScreenCapture) return;
-        int length = RecognizedTextBox.SelectionLength;
-        CopyStatusText.Text = length > 0
-            ? Localizer.Instance.Format("TextMode_SelectedCount", length)
-            : Localizer.Instance.Get("TextMode_PickerStatus");
+        if (!_isScreenCapture && CopyStatusText is not null) UpdateCopyStatus();
+    }
+
+    private void UpdateCopyStatus()
+    {
+        var loc = Localizer.Instance;
+        CopyStatusText.Text = RecognizedTextBox.SelectionLength > 0
+            ? loc.Format("TextMode_SelectedCount", RecognizedTextBox.SelectionLength)
+            : _selectedLines.Count == 0 ? loc.Get("TextMode_PickerStatus")
+            : loc.Format("TextMode_LineCount", _selectedLines.Count);
     }
 
     private async Task CopySelectionAsync()
@@ -555,7 +524,8 @@ public partial class TextSelectOverlayWindow : Window
             }
             else
             {
-                SelectLineInTextBox(hit);
+                _selectedLines.Click(hit, control: false);
+                RefreshSelectedText();
                 _ = CopySelectionAsync();
             }
         };
@@ -572,7 +542,8 @@ public partial class TextSelectOverlayWindow : Window
             }
             else
             {
-                SelectLineInTextBox(hit);
+                _selectedLines.Click(hit, control: false);
+                RefreshSelectedText();
                 _ = CopyTextAndReportAsync(collapsed);
             }
         };
@@ -622,8 +593,7 @@ public partial class TextSelectOverlayWindow : Window
         else if (e.Key == Key.A)
         {
             e.Handled = true;
-            RecognizedTextBox.Focus();
-            RecognizedTextBox.SelectAll();
+            SelectAllLines();
         }
     }
 }

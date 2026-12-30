@@ -1,4 +1,5 @@
 using System.Windows;
+using PrintSync.Services;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using PrintSync.Services.Localization;
@@ -27,6 +28,7 @@ public partial class RedactTextWindow : Window
     public RedactTextWindow(byte[] pngBytes, OcrService ocr, int imageWidth, int imageHeight)
     {
         InitializeComponent();
+        WorkAreaMaximizer.ConstrainDialog(this);
         _pngBytes = pngBytes ?? throw new ArgumentNullException(nameof(pngBytes));
         _ocr = ocr ?? throw new ArgumentNullException(nameof(ocr));
         _imageWidth = imageWidth;

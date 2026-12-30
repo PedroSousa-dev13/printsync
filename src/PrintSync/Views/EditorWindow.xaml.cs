@@ -17,8 +17,8 @@ using PrintSync.Services.Export;
 using PrintSync.Services.Localization;
 using PrintSync.Services.Logging;
 using PrintSync.Services.Ocr;
+using PrintSync.Services.Theme;
 using Forms = System.Windows.Forms;
-using Drawing = System.Drawing;
 using DrawingBitmap = System.Drawing.Bitmap;
 using DrawingColor = System.Drawing.Color;
 using DrawingPointF = System.Drawing.PointF;
@@ -44,9 +44,9 @@ public partial class EditorWindow : Window
 
     private enum GestureKind { None, DrawShape, FreehandDraw, MoveObjects, ResizeObject, RotateObject, Marquee, PanView }
 
-    private static readonly Brush AccentBrush = Freeze(new SolidColorBrush(Color.FromRgb(232, 216, 166)));
-    private static readonly Brush HandleStrokeBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x0B, 0x0D, 0x12)));
-    private static readonly Brush FaintAccentFill = Freeze(new SolidColorBrush(Color.FromArgb(0x26, 232, 216, 166)));
+    private Brush AccentBrush => (Brush)FindResource("Accent");
+    private Brush HandleStrokeBrush => (Brush)FindResource("AccentForeground");
+    private Brush FaintAccentFill => (Brush)FindResource("OverlayFillAccent");
     private static readonly Brush HighlightPreviewFill = Freeze(new SolidColorBrush(Color.FromArgb(0x55, 232, 216, 166)));
     private static readonly Brush BlackoutPreviewFill = Freeze(new SolidColorBrush(Color.FromArgb(0x66, 21, 19, 12)));
 
@@ -78,6 +78,7 @@ public partial class EditorWindow : Window
     private Guid _gestureObjectId;
 
     private Shape? _liveShape;
+    private DrawingRect? _cropRegion;
     private DrawingRect? _cropCandidate;
     private Shape? _cropCandidateShape;
     private string _cropMode = "Free";
@@ -144,7 +145,9 @@ public partial class EditorWindow : Window
         string title = "",
         string appName = "")
     {
+        _propSync = true;
         InitializeComponent();
+        _propSync = false;
         _doc = document ?? throw new ArgumentNullException(nameof(document));
         _settings = settings;
         _session = session;
@@ -191,11 +194,14 @@ public partial class EditorWindow : Window
         };
 
         Closing += Window_Closing;
-        Localizer.Instance.LanguageChanged += (_, _) =>
-        {
-            UpdateHint();
-            RefreshPropertiesBar();
-        };
+        Localizer.Instance.LanguageChanged += EditorLanguageChanged;
+    }
+
+    private void EditorLanguageChanged(object? sender, EventArgs e)
+    {
+        UpdateHint();
+        UpdateStatusFlags();
+        RefreshPropertiesBar();
     }
 
     private void EditorWindow_SourceInitialized(object? sender, EventArgs e)
@@ -547,7 +553,7 @@ public partial class EditorWindow : Window
     private void UpdateWindowStateButton()
     {
         if (MaximizeWindowButton is null) return;
-        MaximizeWindowButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
+        MaximizeWindowButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
     }
 
     private async void Apply_Click(object sender, RoutedEventArgs e) => await ApplyAndCloseAsync();
@@ -662,7 +668,7 @@ public partial class EditorWindow : Window
         EndArrowBurst();
         CancelActiveGesture(commitInstead: true);
         IReadOnlyList<string> labels = _doc.GetUndoHistoryLabels();
-        var menu = CreateDarkContextMenu();
+        var menu = CreateEditorMenu();
         int shown = Math.Min(labels.Count, 20);
         for (int i = 0; i < shown; i++)
         {
@@ -845,16 +851,20 @@ public partial class EditorWindow : Window
 
     private void InsertImage_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
-        AddImageCommand(menu, "Editor_InsertImageFile", () => InsertImageFromFile());
-        AddImageCommand(menu, "Editor_InsertImageClipboard", () => _ = InsertImageFromClipboardAsync());
-        AddImageCommand(menu, "Editor_InsertImageWindow", () => _ = InsertImageFromWindowAsync());
-        AddImageCommand(menu, "Editor_InsertQr", () => InsertQrCode());
+        var menu = BuildInsertMenu();
+        menu.PlacementTarget = InsertImageButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
 
-        Point origin = InsertImageButton.TranslatePoint(new Point(0, InsertImageButton.ActualHeight), this);
-        Point screen = PointToScreen(origin);
-        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    private ContextMenu BuildInsertMenu()
+    {
+        var menu = CreateEditorMenu();
+        AddImageCommand(menu, "Editor_InsertImageFile", "IconFolder", () => InsertImageFromFile());
+        AddImageCommand(menu, "Editor_InsertImageClipboard", "IconPaste", () => _ = InsertImageFromClipboardAsync());
+        AddImageCommand(menu, "Editor_InsertImageWindow", "IconWindow", () => _ = InsertImageFromWindowAsync());
+        AddImageCommand(menu, "Editor_InsertQr", "IconInsertQr", () => InsertQrCode());
+        return menu;
     }
 
     private void InsertQrCode()
@@ -1025,7 +1035,7 @@ public partial class EditorWindow : Window
             Height = Math.Max(1, bottomRight.Y - topLeft.Y),
             Stroke = AccentBrush,
             StrokeThickness = 2,
-            Fill = new SolidColorBrush(Color.FromArgb(0x20, 232, 216, 166)),
+            Fill = (Brush)FindResource("OverlayFillAccent"),
             IsHitTestVisible = false
         };
         Canvas.SetLeft(_cropCandidateShape, topLeft.X);
@@ -1035,7 +1045,13 @@ public partial class EditorWindow : Window
 
     private void SetCropCandidate(DrawingRect candidate)
     {
-        _cropCandidate = candidate;
+        _cropRegion = candidate;
+        _cropCandidate = _cropMode switch
+        {
+            "FullWidth" => new DrawingRect(0, candidate.Y, _doc.Width, candidate.Height),
+            "FullHeight" => new DrawingRect(candidate.X, 0, candidate.Width, _doc.Height),
+            _ => candidate
+        };
         UpdateCropCandidatePreview();
         RefreshPropertiesBar();
         HintText.Text = Localizer.Instance.Get("Editor_Hint_CropConfirm");
@@ -1043,7 +1059,7 @@ public partial class EditorWindow : Window
 
     private void ClearCropCandidate()
     {
-        _cropCandidate = null;
+        _cropRegion = _cropCandidate = null;
         UpdateCropCandidatePreview();
         if (IsInitialized) RefreshPropertiesBar();
     }
@@ -1057,8 +1073,9 @@ public partial class EditorWindow : Window
 
     private void CropModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (CropModeBox.SelectedItem is ComboBoxItem { Tag: string mode })
-            _cropMode = mode is "FullWidth" or "FullHeight" ? mode : "Free";
+        if (CropModeBox.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+        _cropMode = mode is "FullWidth" or "FullHeight" ? mode : "Free";
+        if (_cropRegion is { } region) SetCropCandidate(region);
     }
 
     private void CropAuto_Click(object sender, RoutedEventArgs e)
@@ -1073,25 +1090,29 @@ public partial class EditorWindow : Window
         EndArrowBurst();
         if (_doc.InTransaction) _doc.CommitTransaction();
 
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        DarkMenuRenderer.Apply(menu);
-        AddImageCommand(menu, "Editor_RotateClockwise", () => ApplyBaseTransform(() => _doc.RotateBase90(clockwise: true), refit: true));
-        AddImageCommand(menu, "Editor_RotateCounterClockwise", () => ApplyBaseTransform(() => _doc.RotateBase90(clockwise: false), refit: true));
-        AddImageCommand(menu, "Editor_FlipHorizontal", () => ApplyBaseTransform(() => _doc.FlipBase(horizontal: true, vertical: false), refit: false));
-        AddImageCommand(menu, "Editor_FlipVertical", () => ApplyBaseTransform(() => _doc.FlipBase(horizontal: false, vertical: true), refit: false));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        AddImageCommand(menu, "Editor_EffectGrayscale", () => ApplyBaseTransform(() => _doc.ApplyBaseFilter("grayscale"), refit: false));
-        AddImageCommand(menu, "Editor_EffectInvert", () => ApplyBaseTransform(() => _doc.ApplyBaseFilter("invert"), refit: false));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        AddImageCommand(menu, "Editor_Resize", OpenResizeDialog);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        AddImageCommand(menu, "Editor_AddBorder", ApplyBorderEffect);
-        AddImageCommand(menu, "Editor_AddDropShadow", ApplyDropShadowEffect);
-        AddImageCommand(menu, "Editor_AddTornEdges", ApplyTornEdgesEffect);
+        var menu = BuildImageMenu();
+        menu.PlacementTarget = ImageMenuButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
 
-        Point origin = ImageMenuButton.TranslatePoint(new Point(0, ImageMenuButton.ActualHeight), this);
-        Point screen = PointToScreen(origin);
-        menu.Show(new Drawing.Point((int)screen.X, (int)screen.Y));
+    private ContextMenu BuildImageMenu()
+    {
+        var menu = CreateEditorMenu();
+        AddImageCommand(menu, "Editor_Resize", "IconResize", OpenResizeDialog);
+        menu.Items.Add(new Separator());
+        AddImageCommand(menu, "Editor_RotateClockwise", "IconRotateClockwise", () => ApplyBaseTransform(() => _doc.RotateBase90(clockwise: true), refit: true));
+        AddImageCommand(menu, "Editor_RotateCounterClockwise", "IconRotateCounterClockwise", () => ApplyBaseTransform(() => _doc.RotateBase90(clockwise: false), refit: true));
+        AddImageCommand(menu, "Editor_FlipHorizontal", "IconFlipHorizontal", () => ApplyBaseTransform(() => _doc.FlipBase(horizontal: true, vertical: false), refit: false));
+        AddImageCommand(menu, "Editor_FlipVertical", "IconFlipVertical", () => ApplyBaseTransform(() => _doc.FlipBase(horizontal: false, vertical: true), refit: false));
+        menu.Items.Add(new Separator());
+        AddImageCommand(menu, "Editor_EffectGrayscale", "IconEffectGrayscale", () => ApplyBaseTransform(() => _doc.ApplyBaseFilter("grayscale"), refit: false));
+        AddImageCommand(menu, "Editor_EffectInvert", "IconEffectInvert", () => ApplyBaseTransform(() => _doc.ApplyBaseFilter("invert"), refit: false));
+        menu.Items.Add(new Separator());
+        AddImageCommand(menu, "Editor_AddBorder", "IconAddBorder", ApplyBorderEffect);
+        AddImageCommand(menu, "Editor_AddDropShadow", "IconAddDropShadow", ApplyDropShadowEffect);
+        AddImageCommand(menu, "Editor_AddTornEdges", "IconAddTornEdges", ApplyTornEdgesEffect);
+        return menu;
     }
 
     private void ApplyBorderEffect()
@@ -1171,9 +1192,17 @@ public partial class EditorWindow : Window
         catch (Exception ex) { AppLog.Warn("Could not save editor effect preferences", ex); }
     }
 
-    private static void AddImageCommand(Forms.ContextMenuStrip menu, string key, Action command)
+    private void AddImageCommand(ContextMenu menu, string key, string icon, Action command)
     {
-        var item = new Forms.ToolStripMenuItem(Localizer.Instance.Get(key));
+        var item = new MenuItem
+        {
+            Header = Localizer.Instance.Get(key),
+            Icon = new System.Windows.Shapes.Path
+            {
+                Style = (Style)FindResource("LineIcon"),
+                Data = (Geometry)FindResource(icon)
+            }
+        };
         item.Click += (_, _) => command();
         menu.Items.Add(item);
     }
@@ -1200,7 +1229,7 @@ public partial class EditorWindow : Window
             ClearCropCandidate();
             return;
         }
-        _cropCandidate = null;
+        _cropRegion = _cropCandidate = null;
         _selectedIds.Clear();
         _viewport.ComputeBestFit(Overlay.ActualWidth, Overlay.ActualHeight, _doc.Width, _doc.Height);
         AfterDocStateChanged();
@@ -1232,10 +1261,8 @@ public partial class EditorWindow : Window
     private void CanvasHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (_viewport is null) return;
-        if (_viewport.CanvasWidth < 2 || _viewport.CanvasHeight < 2 || e.NewSize.Width < 2 || e.NewSize.Height < 2)
-            _viewport.ComputeBestFit(Overlay.ActualWidth, Overlay.ActualHeight, _doc.Width, _doc.Height);
-        else
-            _viewport.UpdateCanvasSize(e.NewSize.Width, e.NewSize.Height);
+        if (e.NewSize.Width < 2 || e.NewSize.Height < 2) return;
+        _viewport.UpdateCanvasSize(e.NewSize.Width, e.NewSize.Height);
         UpdateImagePlacement();
         RedrawSelectionVisuals();
     }
@@ -1288,11 +1315,15 @@ public partial class EditorWindow : Window
 
     private void ZoomMenu_Click(object sender, RoutedEventArgs e)
     {
-        var menu = CreateDarkContextMenu();
+        var menu = CreateEditorMenu();
         foreach (double preset in EditorViewport.ZoomPresets)
         {
             int pct = (int)Math.Round(preset * 100);
-            var item = new MenuItem { Header = $"{pct}%", Tag = preset };
+            var item = new MenuItem
+            {
+                Header = $"{pct}%", Tag = preset, IsCheckable = true,
+                IsChecked = Math.Abs(_viewport.Scale - preset) < 0.0001
+            };
             item.Click += (_, _) =>
             {
                 _viewport.ZoomTo(preset, null);
@@ -1916,9 +1947,7 @@ public partial class EditorWindow : Window
 
         if (_tool == Tool.Crop)
         {
-            if (_cropMode == "FullWidth") { left = 0; width = _doc.Width; }
-            else if (_cropMode == "FullHeight") { top = 0; height = _doc.Height; }
-            if (width < 2 || height < 2) return;
+            if ((_cropMode != "FullWidth" && width < 2) || (_cropMode != "FullHeight" && height < 2)) return;
             SetCropCandidate(new DrawingRect(left, top, width, height));
             return;
         }
@@ -2062,27 +2091,27 @@ public partial class EditorWindow : Window
         }
 
         var loc = Localizer.Instance;
-        var menu = CreateDarkContextMenu();
-        void AddItem(string header, Action action, bool enabled = true)
+        var menu = CreateEditorMenu();
+        void AddItem(string header, Action action, bool enabled = true, string shortcut = "")
         {
-            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            var item = new MenuItem { Header = header, IsEnabled = enabled, InputGestureText = shortcut };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
 
         bool hasSelection = _selectedIds.Count > 0;
-        AddItem(loc.Get("ZOrder_BringToFront") + "  (Home)", () => { _doc.BringToFront(_selectedIds); AfterDocStateChanged(); }, hasSelection);
-        AddItem(loc.Get("ZOrder_BringForward") + "  (PgUp)", () => { _doc.BringForward(_selectedIds); AfterDocStateChanged(); }, hasSelection);
-        AddItem(loc.Get("ZOrder_SendBackward") + "  (PgDn)", () => { _doc.SendBackward(_selectedIds); AfterDocStateChanged(); }, hasSelection);
-        AddItem(loc.Get("ZOrder_SendToBack") + "  (End)", () => { _doc.SendToBack(_selectedIds); AfterDocStateChanged(); }, hasSelection);
+        AddItem(loc.Get("ZOrder_BringToFront"), () => { _doc.BringToFront(_selectedIds); AfterDocStateChanged(); }, hasSelection, "Home");
+        AddItem(loc.Get("ZOrder_BringForward"), () => { _doc.BringForward(_selectedIds); AfterDocStateChanged(); }, hasSelection, "PgUp");
+        AddItem(loc.Get("ZOrder_SendBackward"), () => { _doc.SendBackward(_selectedIds); AfterDocStateChanged(); }, hasSelection, "PgDn");
+        AddItem(loc.Get("ZOrder_SendToBack"), () => { _doc.SendToBack(_selectedIds); AfterDocStateChanged(); }, hasSelection, "End");
         menu.Items.Add(new Separator());
         bool singleText = _selectedIds.Count == 1 && FindAnnotation(_selectedIds[0]) is { IsTextual: true };
         AddItem(loc.Get("Object_EditText"), () =>
         {
             if (_selectedIds.Count == 1) BeginInlineTextEdit(_selectedIds[0]);
         }, singleText);
-        AddItem(loc.Get("Editor_RotateObjectsCw") + "  (Ctrl+.)", () => RotateSelectedBy(90), hasSelection);
-        AddItem(loc.Get("Editor_RotateObjectsCcw") + "  (Ctrl+,)", () => RotateSelectedBy(-90), hasSelection);
+        AddItem(loc.Get("Editor_RotateObjectsCw"), () => RotateSelectedBy(90), hasSelection, "Ctrl+.");
+        AddItem(loc.Get("Editor_RotateObjectsCcw"), () => RotateSelectedBy(-90), hasSelection, "Ctrl+,");
         AddItem(loc.Get("Template_SaveSelection"), SaveSelectionAsTemplate, hasSelection);
         var insertTemplateItem = new MenuItem { Header = loc.Get("Template_Insert") };
         IReadOnlyList<string> templateFiles = AnnotationTemplateService.ListFiles();
@@ -2109,11 +2138,15 @@ public partial class EditorWindow : Window
                 };
                 var templateItem = new MenuItem
                 {
-                    Header = IoPath.GetFileNameWithoutExtension(templatePath),
+                    Header = new TextBlock
+                    {
+                        Text = IoPath.GetFileNameWithoutExtension(templatePath),
+                        MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis
+                    },
                     Icon = iconImage
                 };
                 string capturedPath = templatePath;
-                templateItem.ToolTip = loc.Get("Template_ItemTooltip");
+                templateItem.ToolTip = IoPath.GetFileNameWithoutExtension(templatePath) + Environment.NewLine + loc.Get("Template_ItemTooltip");
                 templateItem.Click += (_, _) => InsertAnnotationTemplate(capturedPath);
                 templateItem.PreviewMouseRightButtonDown += (_, args) =>
                 {
@@ -2149,8 +2182,9 @@ public partial class EditorWindow : Window
         openFolderItem.Click += (_, _) => OpenTemplatesFolder();
         insertTemplateItem.Items.Add(openFolderItem);
         menu.Items.Add(insertTemplateItem);
-        AddItem(loc.Get("Action_Duplicate") + "  (Ctrl+D)", DuplicateSelected, hasSelection);
-        AddItem(loc.Get("Recent_DeleteToolTip") + "  (Del)", DeleteSelected, hasSelection);
+        menu.Items.Add(new Separator());
+        AddItem(loc.Get("Action_Duplicate"), DuplicateSelected, hasSelection, "Ctrl+D");
+        AddItem(loc.Get("Editor_DeleteSelection"), DeleteSelected, hasSelection, "Del");
 
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
@@ -2262,19 +2296,12 @@ public partial class EditorWindow : Window
         }
     }
 
-    private static ContextMenu CreateDarkContextMenu()
+    private static ContextMenu CreateEditorMenu() => new()
     {
-        // Theme-aware (name kept for call sites): follows light/dark/system/high-contrast palettes live.
-        var menu = new ContextMenu();
-        menu.SetResourceReference(BackgroundProperty, "Surface");
-        menu.SetResourceReference(ForegroundProperty, "Text");
-        menu.SetResourceReference(BorderBrushProperty, "LineStrong");
-        menu.BorderThickness = new Thickness(1);
-        menu.Padding = new Thickness(4);
-        menu.FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
-        menu.FontSize = 12;
-        return menu;
-    }
+        MinWidth = 184,
+        MaxWidth = 440,
+        MaxHeight = Math.Max(160, SystemParameters.WorkArea.Height - 32)
+    };
 
     // ----- Inline text editing -----
 
@@ -2309,9 +2336,12 @@ public partial class EditorWindow : Window
         InlineTextBox.FontWeight = a.FontBold ? FontWeights.Bold : FontWeights.Normal;
         InlineTextBox.FontStyle = a.FontItalic ? FontStyles.Italic : FontStyles.Normal;
         DrawingColor textCol = ColorParser.Parse(a.Color);
-        InlineTextBox.Foreground = ColorParser.Luminance(textCol) > 145
-            ? new SolidColorBrush(Color.FromArgb(255, textCol.R, textCol.G, textCol.B))
-            : Brushes.White;
+        Color ink = Color.FromRgb(textCol.R, textCol.G, textCol.B);
+        Color background = ((SolidColorBrush)FindResource("OverlayScrimEditor")).Color;
+        if (ThemeService.ContrastRatio(ink, background) >= 4.5)
+            InlineTextBox.Foreground = new SolidColorBrush(ink);
+        else
+            InlineTextBox.SetResourceReference(ForegroundProperty, "Text");
     }
 
     private void PositionInlineTextBox()
@@ -2418,8 +2448,8 @@ public partial class EditorWindow : Window
 
         if (kind is null && _tool == Tool.Crop)
         {
-            CropActionGroup.Visibility = _cropCandidate.HasValue ? Visibility.Visible : Visibility.Collapsed;
-            PropertiesBar.Visibility = _cropCandidate.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            PropertiesBar.Visibility = CropActionGroup.Visibility = Visibility.Visible;
+            ConfirmCropButton.IsEnabled = CancelCropButton.IsEnabled = _cropCandidate.HasValue;
             LineColorGroup.Visibility = FillGroup.Visibility = StrokeGroup.Visibility = ArrowHeadGroup.Visibility = Visibility.Collapsed;
             ShadowGroup.Visibility = FontGroup.Visibility = TextBgGroup.Visibility = BlurGroup.Visibility = PixelGroup.Visibility = Visibility.Collapsed;
             HighlightModeGroup.Visibility = MagnificationGroup.Visibility = StepStartGroup.Visibility = Visibility.Collapsed;
@@ -2473,7 +2503,7 @@ public partial class EditorWindow : Window
                 ? new SolidColorBrush(Color.FromRgb(0x2A, 0x2E, 0x38))
                 : BrushFromDrawing(fc);
             FillColorButton.Content = fc.A == 0 ? new TextBlock { Text = "Ø", Foreground = Brushes.Gray, FontSize = 12, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
-            FillColorHexText.Text = mixedFill ? "···" : fc.A == 0 ? "Transparent" : ColorParser.ToHex(fc, true);
+            FillColorHexText.Text = mixedFill ? "···" : fc.A == 0 ? Localizer.Instance.Get("ColorPicker_Transparent") : ColorParser.ToHex(fc, true);
 
             StrokeStepper.Value = Math.Clamp(representative?.StrokeWidth ?? StyleFor(kind.Value).StrokeWidth, 1, 30);
             StepStartStepper.Value = EditorUiRules.NextStepNumberFor(
@@ -2563,7 +2593,7 @@ public partial class EditorWindow : Window
         DrawingColor fc = ColorParser.Parse(rep?.FillColor ?? StyleFor(kind).FillColor, DrawingColor.Transparent);
         FillColorButton.Background = fc.A == 0 ? new SolidColorBrush(Color.FromRgb(0x2A, 0x2E, 0x38)) : BrushFromDrawing(fc);
         FillColorButton.Content = fc.A == 0 ? new TextBlock { Text = "Ø", Foreground = Brushes.Gray, FontSize = 12, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null;
-        FillColorHexText.Text = fc.A == 0 ? "Transparent" : ColorParser.ToHex(fc, true);
+        FillColorHexText.Text = fc.A == 0 ? Localizer.Instance.Get("ColorPicker_Transparent") : ColorParser.ToHex(fc, true);
         TextBgColorButton.Background = BrushFromDrawing(ColorParser.Parse(rep?.TextBackgroundColor ?? StyleFor(kind).TextBackgroundColor, DrawingColor.FromArgb(150, 0, 0, 0)));
         TextBgColorButton.IsEnabled = TextBgToggle.IsChecked == true;
         BlurRadiusText.Text = ((int)BlurRadiusSlider.Value).ToString();
@@ -2693,7 +2723,8 @@ public partial class EditorWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_inlineActive) return; // InlineTextBox handles its own keys (Enter/Esc/text input).
+        // Let property fields handle text entry and native dropdown navigation.
+        if (_inlineActive || Keyboard.FocusedElement is TextBox or ComboBoxItem or ComboBox { IsDropDownOpen: true }) return;
 
         ModifierKeys mods = Keyboard.Modifiers;
         bool ctrl = mods.HasFlag(ModifierKeys.Control);
@@ -2983,13 +3014,15 @@ public partial class EditorWindow : Window
         var dispatcher = new DestinationDispatcher(CoreDestinationFactory.CreateHandlers(deps));
         var available = dispatcher.GetAvailableInOrder(settings, ctx, exportOrder);
 
-        var menu = CreateDarkContextMenu();
+        var menu = CreateEditorMenu();
         foreach (var handler in available)
         {
             string id = handler.Id;
+            string label = DestinationCatalog.LabelFor(id, settings);
             var item = new MenuItem
             {
-                Header = $"{DestinationCatalog.ShortGlyphFor(id)}  {DestinationCatalog.LabelFor(id, settings)}"
+                Header = new TextBlock { Text = label, MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = label
             };
             item.Click += async (_, _) => await RunDestinationFromEditorAsync(id);
             menu.Items.Add(item);
@@ -3016,7 +3049,7 @@ public partial class EditorWindow : Window
         menu.Items.Add(openOnceItem);
 
         menu.PlacementTarget = sender as UIElement;
-        menu.Placement = PlacementMode.Bottom;
+        menu.Placement = PlacementMode.Top;
         menu.IsOpen = true;
     }
 
@@ -3063,6 +3096,7 @@ public partial class EditorWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        Localizer.Instance.LanguageChanged -= EditorLanguageChanged;
         _arrowBurstTimer.Stop();
         try { _localOcr?.Dispose(); } catch { }
         _localOcr = null;

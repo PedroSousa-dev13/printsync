@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using PrintSync.Services;
 using PrintSync.Services.Localization;
 
@@ -14,6 +15,7 @@ public partial class QuickSettingsWindow : Window
     public QuickSettingsWindow(AppSettings settings)
     {
         InitializeComponent();
+        WorkAreaMaximizer.ConstrainDialog(this);
         HotkeysEnabledToggle.IsChecked = settings.HotkeysEnabled;
         (AppSettings.NormalizePostCaptureMode(settings.PostCaptureMode) switch
         {
@@ -25,6 +27,8 @@ public partial class QuickSettingsWindow : Window
         {
             AppSettings.ExportJpeg => QuickJpeg,
             AppSettings.ExportWebp => QuickWebp,
+            AppSettings.ExportBmp => QuickBmp,
+            AppSettings.ExportTiff => QuickTiff,
             _ => QuickPng
         }).IsChecked = true;
         QuickQualitySlider.Value = Math.Clamp(settings.JpegQuality, 1, 100);
@@ -35,14 +39,17 @@ public partial class QuickSettingsWindow : Window
 
         foreach (int seconds in AppSettings.TrayDelayChoices)
         {
-            QuickDelayBox.Items.Add(new System.Windows.Controls.ComboBoxItem
+            QuickDelayBox.Items.Add(new ComboBoxItem
             {
                 Tag = seconds,
                 Content = seconds == 0 ? Loc.Get("Delay_Off") : Loc.Format("Delay_Seconds", seconds)
             });
         }
-        int delay = AppSettings.TrayDelayChoices.Contains(settings.DelaySeconds) ? settings.DelaySeconds : 0;
-        QuickDelayBox.SelectedIndex = Array.IndexOf(AppSettings.TrayDelayChoices, delay);
+        int delay = settings.EffectiveDelayMilliseconds;
+        int choice = Array.FindIndex(AppSettings.TrayDelayChoices, s => s * 1000 == delay);
+        if (choice < 0)
+            choice = QuickDelayBox.Items.Add(new ComboBoxItem { Content = $"{delay} ms" });
+        QuickDelayBox.SelectedIndex = choice;
         UpdateQualityLabel();
     }
 
@@ -52,11 +59,13 @@ public partial class QuickSettingsWindow : Window
         settings.PostCaptureMode = QuickPicker.IsChecked == true ? AppSettings.PostModePicker
             : QuickAuto.IsChecked == true ? AppSettings.PostModeAuto : AppSettings.PostModePreview;
         settings.ExportFormat = QuickJpeg.IsChecked == true ? AppSettings.ExportJpeg
-            : QuickWebp.IsChecked == true ? AppSettings.ExportWebp : AppSettings.ExportPng;
+            : QuickWebp.IsChecked == true ? AppSettings.ExportWebp
+            : QuickBmp.IsChecked == true ? AppSettings.ExportBmp
+            : QuickTiff.IsChecked == true ? AppSettings.ExportTiff : AppSettings.ExportPng;
         settings.JpegQuality = (int)Math.Round(QuickQualitySlider.Value);
         settings.OutputDirectory = string.IsNullOrWhiteSpace(QuickOutputBox.Text)
             ? settings.EffectiveOutputDirectory : QuickOutputBox.Text.Trim();
-        if (QuickDelayBox.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: int seconds })
+        if (QuickDelayBox.SelectedItem is ComboBoxItem { Tag: int seconds } && seconds * 1000 != settings.EffectiveDelayMilliseconds)
         {
             settings.DelaySeconds = seconds;
             settings.DelayMilliseconds = 0;
@@ -70,6 +79,8 @@ public partial class QuickSettingsWindow : Window
         QuickQualityValue.Text = ((int)Math.Round(QuickQualitySlider.Value)).ToString(CultureInfo.InvariantCulture);
 
     private void QuickQualitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateQualityLabel();
+
+    private void TitleBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => DragMove();
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {

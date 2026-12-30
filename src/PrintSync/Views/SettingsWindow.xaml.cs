@@ -55,7 +55,6 @@ public partial class SettingsWindow : Window
     private readonly List<string> _autoPostDests = [];
     private readonly List<TitleFixRule> _titleFixRules = [];
     private int? _settingsTabBeforeSearch;
-    private int? _pendingDelayMillisecondsOverride;
     private bool _closed;
     private bool _profileBusy;
     private readonly StartupService _startup = new();
@@ -219,16 +218,7 @@ public partial class SettingsWindow : Window
         _recipes.AddRange(CaptureRecipe.NormalizeList(settings.Recipes));
         RefreshRecipesList();
 
-        var target = settings.DelaySeconds switch
-        {
-            1 => Delay1,
-            2 => Delay2,
-            3 => Delay3,
-            5 => Delay5,
-            10 => Delay10,
-            _ => Delay0
-        };
-        target.IsChecked = true;
+        SelectDelay(settings.EffectiveDelayMilliseconds);
 
         var actionTarget = PrintScreenAction switch
         {
@@ -352,8 +342,6 @@ public partial class SettingsWindow : Window
         TemplateBox.TextChanged += (_, _) => UpdateTitlePreview();
         CleanWindowTitlesToggle.Checked += (_, _) => UpdateTitlePreview();
         CleanWindowTitlesToggle.Unchecked += (_, _) => UpdateTitlePreview();
-        foreach (var dRadio in new[] { Delay0, Delay1, Delay2, Delay3, Delay5, Delay10 })
-            dRadio.Checked += (_, _) => _pendingDelayMillisecondsOverride = null;
         Closed += (_, _) => _closed = true;
         ComputeLibraryUsage();
 
@@ -403,19 +391,54 @@ public partial class SettingsWindow : Window
 
     private string _originalLanguage { get; }
 
-    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void PreviewToast_Click(object sender, RoutedEventArgs e)
+    {
+        var preview = new AppSettings
+        {
+            ShowToastNotifications = true,
+            NotificationTimeoutSeconds = ParseIntClamped(NotificationTimeoutBox.Text, 6, 2, 60),
+            NotificationClickAction = "none"
+        };
+        ToastManager.Show(preview, Localizer.Instance.Get("Settings_ToastSample"), Icon as System.Windows.Media.Imaging.BitmapSource,
+            filePath: null, url: null, openInEditor: null);
+    }
+
+    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e) => FilterSettings();
+
+    private void FilterSettings()
     {
         if (SettingsSearchBox is null || SettingsTabs is null) return;
-        string query = SettingsSearchBox.Text.Trim();
+        string query = LibraryFilter.FoldAccents(SettingsSearchBox.Text.Trim());
         if (SettingsSearchPlaceholder is not null)
             SettingsSearchPlaceholder.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (SettingsSearchClearButton is not null)
             SettingsSearchClearButton.Visibility = query.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         List<TabItem> tabs = SettingsTabs.Items.OfType<TabItem>().ToList();
+        if (query.Length > 0) _settingsTabBeforeSearch ??= SettingsTabs.SelectedIndex;
+
+        // Only filter whole groups. Keep each matching control with its label, hint and related options.
+        var matches = new List<TabItem>();
+        foreach (TabItem tab in tabs)
+        {
+            bool showPage = query.Length == 0 || MatchesLabel(tab.Header as string, query);
+            bool hasMatch = showPage;
+            if (tab.Content is ScrollViewer { Content: StackPanel page } scroll)
+            {
+                foreach (Border group in page.Children.OfType<Border>())
+                {
+                    bool show = showPage || ContainsSearchText(group, query);
+                    group.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                    hasMatch |= show;
+                }
+                scroll.ScrollToTop();
+            }
+            if (hasMatch) matches.Add(tab);
+            tab.Visibility = hasMatch ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         if (query.Length == 0)
         {
-            foreach (TabItem tab in tabs) tab.Visibility = Visibility.Visible;
             if (SettingsSearchStatus is not null) SettingsSearchStatus.Visibility = Visibility.Collapsed;
             if (_settingsTabBeforeSearch is int previous && previous >= 0 && previous < tabs.Count)
                 SettingsTabs.SelectedItem = tabs[previous];
@@ -425,19 +448,13 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _settingsTabBeforeSearch ??= SettingsTabs.SelectedIndex;
-        List<TabItem> matches = tabs.Where(tab =>
-            (tab.Header is string header && header.Contains(query, StringComparison.OrdinalIgnoreCase))
-            || ContainsSearchText(tab.Content, query)).ToList();
-        foreach (TabItem tab in tabs)
-            tab.Visibility = matches.Contains(tab) ? Visibility.Visible : Visibility.Collapsed;
-
         if (SettingsSearchStatus is not null)
         {
             SettingsSearchStatus.Text = matches.Count == 0
                 ? Localizer.Instance.Get("Settings_SearchNoResults")
+                : matches.Count == 1 ? Localizer.Instance.Get("Settings_OneResult")
                 : Localizer.Instance.Format("Settings_SearchResultsFmt", matches.Count);
-            SettingsSearchStatus.Visibility = Visibility.Visible;
+            SettingsSearchStatus.Visibility = matches.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         if (matches.Count == 0)
@@ -458,18 +475,28 @@ public partial class SettingsWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (Keyboard.FocusedElement is Controls.HotkeyCaptureBox or ComboBoxItem or ComboBox { IsDropDownOpen: true }) return;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            SettingsSearchBox.Focus();
+            SettingsSearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Escape) return;
         e.Handled = true;
-        Cancel_Click(sender, e);
+        if (SettingsSearchBox.Text.Length > 0) ClearSearch_Click(sender, e);
+        else Cancel_Click(sender, e);
     }
+
+    private static bool MatchesLabel(string? text, string query) =>
+        !string.IsNullOrEmpty(text) && LibraryFilter.FoldAccents(text).Contains(query, StringComparison.OrdinalIgnoreCase);
 
     private static bool ContainsSearchText(object? node, string query)
     {
-        if (node is null) return false;
-        if (node is string value && value.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        if (node is TextBlock textBlock && textBlock.Text.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        if (node is ContentControl content && content.Content is string contentText &&
-            contentText.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (node is TextBlock textBlock) return MatchesLabel(textBlock.Text, query);
+        if (node is ContentControl { Content: string label }) return MatchesLabel(label, query);
+        if (node is TextBox or PasswordBox or ListBox) return false;
         if (node is not DependencyObject dependencyObject) return false;
 
         foreach (object child in LogicalTreeHelper.GetChildren(dependencyObject))
@@ -555,6 +582,8 @@ public partial class SettingsWindow : Window
         RefreshM12LocalizedLabels();
         RefreshWindowRulesList();
         UpdatePrintScreenUi();
+        if (SettingsSearchBox.Text.Length > 0)
+            Dispatcher.InvokeAsync(FilterSettings, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     public void SelectTab(int index)
@@ -639,14 +668,35 @@ public partial class SettingsWindow : Window
         ShowOnboardingRequested = false;
     }
 
+    private void SelectDelay(int milliseconds)
+    {
+        RadioButton target = milliseconds switch
+        {
+            0 => Delay0,
+            1000 => Delay1,
+            2000 => Delay2,
+            3000 => Delay3,
+            5000 => Delay5,
+            10000 => Delay10,
+            _ => DelayCustom
+        };
+        DelayCustom.Visibility = target == DelayCustom ? Visibility.Visible : Visibility.Collapsed;
+        DelayCustom.Content = $"{milliseconds} ms";
+        DelayCustom.Tag = milliseconds;
+        target.IsChecked = true;
+    }
+
+    private int SelectedDelayMilliseconds => DelayCustom.IsChecked == true && DelayCustom.Tag is int custom ? custom
+        : Delay1.IsChecked == true ? 1000
+        : Delay2.IsChecked == true ? 2000
+        : Delay3.IsChecked == true ? 3000
+        : Delay5.IsChecked == true ? 5000
+        : Delay10.IsChecked == true ? 10000 : 0;
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        DelaySeconds = Delay1.IsChecked == true ? 1
-            : Delay2.IsChecked == true ? 2
-            : Delay3.IsChecked == true ? 3
-            : Delay5.IsChecked == true ? 5
-            : Delay10.IsChecked == true ? 10 : 0;
-        DelayMilliseconds = 0; // preset buttons select whole seconds
+        DelaySeconds = SelectedDelayMilliseconds / 1000;
+        DelayMilliseconds = DelayCustom.IsChecked == true ? SelectedDelayMilliseconds : 0;
         string template = TemplateBox.Text.Trim();
         FilenameTemplate = string.IsNullOrWhiteSpace(template) ? "PrintSync_{yyyy-MM-dd_HH-mm-ss}" : template;
         UsePrintScreenKey = PrintScreenToggle.IsChecked == true;
@@ -710,12 +760,6 @@ public partial class SettingsWindow : Window
         WindowCropRight = ParseIntClamped(WinCropRightBox.Text, WindowCropRight, 0, 500);
         WindowCropBottom = ParseIntClamped(WinCropBottomBox.Text, WindowCropBottom, 0, 500);
         WindowRules = PrintSync.Services.Capture.WindowCaptureRules.NormalizeList(_windowRules);
-        if (_pendingDelayMillisecondsOverride.HasValue)
-        {
-            DelayMilliseconds = _pendingDelayMillisecondsOverride.Value;
-            DelaySeconds = DelayMilliseconds / 1000;
-            _pendingDelayMillisecondsOverride = null;
-        }
 
         DialogResult = true;
     }
@@ -860,11 +904,7 @@ public partial class SettingsWindow : Window
             Name = string.IsNullOrWhiteSpace(RecipeNameBox.Text) ? $"Recipe {_recipes.Count + 1}" : RecipeNameBox.Text,
             Mode = RModeFull.IsChecked == true ? CaptureRecipe.ModeFullscreen
                 : RModeWindow.IsChecked == true ? CaptureRecipe.ModeWindow : CaptureRecipe.ModeRegion,
-            DelaySeconds = Delay1.IsChecked == true ? 1
-                : Delay2.IsChecked == true ? 2
-                : Delay3.IsChecked == true ? 3
-                : Delay5.IsChecked == true ? 5
-                : Delay10.IsChecked == true ? 10 : 0,
+            DelaySeconds = SelectedDelayMilliseconds / 1000,
             PostAction = PostCopy.IsChecked == true ? CaptureRecipe.PostCopy
                 : PostEdit.IsChecked == true ? CaptureRecipe.PostEdit
                 : PostPicker.IsChecked == true ? CaptureRecipe.PostPicker
@@ -1405,8 +1445,7 @@ public partial class SettingsWindow : Window
         HotkeyFullscreenBox.Text = snapshot.Hotkeys.Fullscreen;
         HotkeyWindowBox.Text = snapshot.Hotkeys.Window;
         HotkeyLastRegionBox.Text = snapshot.Hotkeys.Additional.TryGetValue(HotkeySettings.ActionLastRegion, out string? lr) ? lr : "";
-        (snapshot.DelaySeconds switch { 1 => Delay1, 2 => Delay2, 3 => Delay3, 5 => Delay5, 10 => Delay10, _ => Delay0 }).IsChecked = true;
-        _pendingDelayMillisecondsOverride = snapshot.DelayMilliseconds;
+        SelectDelay(snapshot.EffectiveDelayMilliseconds);
 
         LoadM12Fields(snapshot);
         UpdateHotkeyWarning();

@@ -19,11 +19,21 @@ Built from scratch in C# / WPF on .NET 10. No code, assets or translations are c
 
 ## Downloads & installation
 
-- **Installer (`PrintSync-1.16.1-Setup.exe`)** or **Portable ZIP (`PrintSync-1.16.1-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
+- **Installer (`PrintSync-1.17.0-Setup.exe`)** or **Portable ZIP (`PrintSync-1.17.0-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
 
 ## Status
 
-All planned milestones are implemented in code — **current release: `v1.16.1`**.
+All planned milestones are implemented in code — **current release: `v1.17.0`**.
+
+### What's new in v1.17.0
+
+- **Interface overhaul:** a consistent line-icon set across the main window, Editor ribbon, capture buttons and menus; native WPF context menus with icons replace the old WinForms menus in the Editor (Insert image, Image, Zoom, Undo history); new caption buttons and quieter toolbar chips; clearer tooltips and accessible names on Editor tools.
+- **Main window quick actions:** **Open image…** and **Paste image** are now available straight from the capture area; a **Quick preferences** shortcut opens the fast delay/format panel; the upload button only appears when an upload destination is configured; when global hotkeys are disabled the empty state explains how to capture instead of showing dead shortcuts.
+- **Library & search:** new clear button in the search box, `Ctrl+F` focuses search, `Esc` clears it; the selected capture stays selected while the list is filtered or the language changes; no-match and empty-list states have proper localized text.
+- **Editor improvements:** the image now refits when the toolbar wraps or the window resizes, until you zoom or pan manually; crop **Full width** / **Full height** previews and applies the full-span region correctly; selection, crop handles and accents follow the active theme; **Delete selection** removes the selected object; localized tooltips and status flags.
+- **OCR text picker:** `Ctrl+click` toggles individual phrase lines, lines can be selected and copied in reading order even when picked out of order, and **Select all** copies every recognised line.
+- **Readable accent colours & dialogs:** accent buttons keep at least 4.5:1 text contrast across normal, hover and pressed states for any accent colour (verified by new tests); light-theme accent and dim text were darkened for readability; dialogs are constrained to the monitor work area on scaled displays.
+- **Settings & quick preferences:** Settings search now filters whole groups (`Ctrl+F` to search, `Esc` to clear), with toast notification options (enable, timeout, click action and live preview), export-format choices including BMP/TIFF, and refined language selection; delay presets now include 1 s / 2 s / 3 s / 5 s / 10 s / custom.
 
 ### What's new in v1.16.1
 

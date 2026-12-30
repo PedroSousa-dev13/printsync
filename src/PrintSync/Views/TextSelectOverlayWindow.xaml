@@ -50,7 +50,7 @@
                     </Grid.RowDefinitions>
                     <TextBox x:Name="RecognizedTextBox" Grid.Row="0" IsReadOnly="True" IsReadOnlyCaretVisible="False"
                              AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Cursor="IBeam"
-                             IsInactiveSelectionHighlightEnabled="True" SelectionChanged="RecognizedTextBox_SelectionChanged"
+                             AutomationProperties.Name="{local:Loc Action_CopyText}" IsInactiveSelectionHighlightEnabled="True" SelectionChanged="RecognizedTextBox_SelectionChanged"
                              FontFamily="Segoe UI" FontSize="13">
                         <TextBox.Template>
                             <ControlTemplate TargetType="TextBox">
@@ -66,6 +66,8 @@
                             </ControlTemplate>
                         </TextBox.Template>
                     </TextBox>
+                    <TextBlock x:Name="SelectionHint" Text="{local:Loc TextMode_PreviewHint}" Foreground="{DynamicResource Muted}"
+                               VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13" IsHitTestVisible="False"/>
                     <Grid Grid.Row="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -74,9 +76,9 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="CopyStatusText" Grid.Column="0" Foreground="{DynamicResource Muted}" FontSize="11.5"
                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
-                        <Button x:Name="CopyButton" Grid.Column="1" Style="{StaticResource PrimaryAction}" Content="{local:Loc TextMode_Copy}"
+                        <Button x:Name="CopyButton" ToolTip="Ctrl+C" Grid.Column="1" Style="{StaticResource PrimaryAction}" Content="{local:Loc TextMode_Copy}"
                                 Padding="14,6" Height="32" Margin="0,0,8,0" Click="CopyButton_Click"/>
-                        <Button x:Name="CloseButton" Grid.Column="2" Style="{StaticResource GhostAction}" Content="{local:Loc TextMode_Close}"
+                        <Button x:Name="CloseButton" ToolTip="Esc" Grid.Column="2" Style="{StaticResource GhostAction}" Content="{local:Loc TextMode_Close}"
                                 Padding="14,6" Height="32" Click="CloseButton_Click"/>
                     </Grid>
                 </Grid>

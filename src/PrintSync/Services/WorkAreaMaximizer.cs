@@ -28,6 +28,23 @@ public static class WorkAreaMaximizer
         window.StateChanged += (_, _) => FitIfMaximized(window, hwnd);
     }
 
+    /// <summary>Keep fixed dialog headers and footers in reach, including on scaled displays.</summary>
+    internal static void ConstrainDialog(Window window)
+    {
+        window.SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (!TryGetMonitor(handle, out NativeMonitorInfo info)) return;
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+            double width = Math.Max(1, (info.Work.Right - info.Work.Left) / dpi.DpiScaleX - 24);
+            double height = Math.Max(1, (info.Work.Bottom - info.Work.Top) / dpi.DpiScaleY - 24);
+            window.MinWidth = Math.Min(width, window.MinWidth);
+            window.MinHeight = Math.Min(height, window.MinHeight);
+            window.MaxWidth = Math.Min(width, window.MaxWidth);
+            window.MaxHeight = Math.Min(height, window.MaxHeight);
+        };
+    }
+
     /// <summary>Maximized bounds relative to the monitor origin, as WM_GETMINMAXINFO expects them.</summary>
     internal static (int X, int Y, int Width, int Height) MaximizedBounds(NativeRect monitor, NativeRect work) =>
         (work.Left - monitor.Left, work.Top - monitor.Top, work.Right - work.Left, work.Bottom - work.Top);

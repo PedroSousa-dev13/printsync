@@ -23,6 +23,7 @@ public partial class QrCodeInsertWindow : Window
     public QrCodeInsertWindow(AppSettings? settings = null)
     {
         InitializeComponent();
+        WorkAreaMaximizer.ConstrainDialog(this);
         _settings = settings;
         RefreshPreview();
     }
@@ -35,10 +36,20 @@ public partial class QrCodeInsertWindow : Window
 
     private void RefreshPreview()
     {
+        InsertButton.IsEnabled = false;
+        PreviewHint.Visibility = TextBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (TextBox.Text.Length == 0)
+        {
+            PreviewImage.Source = null;
+            ValidationText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
         try
         {
             using Bitmap qr = BuildQr();
             PreviewImage.Source = ScreenCapture.FromPng(ScreenCapture.ToPng(qr));
+            InsertButton.IsEnabled = true;
             ValidationText.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex)

@@ -54,7 +54,7 @@ public static class ThemeService
         ["LineStrong"] = "#FF3A4356",
         ["Text"] = "#FFF2F1EC",
         ["Muted"] = "#FF8A93A3",
-        ["Dim"] = "#FF5A6375",
+        ["Dim"] = "#FF858FA1",
         ["Accent"] = "#FFE8D8A6",
         ["AccentDeep"] = "#FFC6A15B",
         ["AccentSurface"] = "#FF2A2518",
@@ -117,13 +117,13 @@ public static class ThemeService
         ["LineStrong"] = "#FFB8C0CC",
         ["Text"] = "#FF181B20",
         ["Muted"] = "#FF5A6372",
-        ["Dim"] = "#FF737D8C",
-        ["Accent"] = "#FFA87520",
-        ["AccentDeep"] = "#FF8A5E15",
+        ["Dim"] = "#FF626E7D",
+        ["Accent"] = "#FF875B10",
+        ["AccentDeep"] = "#FF724909",
         ["AccentSurface"] = "#FFF7EEDD",
 
         ["AccentForeground"] = "#FFFFFFFF",
-        ["PrimaryHover"] = "#FF8A5E15",
+        ["PrimaryHover"] = "#FF724909",
         ["WindowButtonHover"] = "#FFE5E8EE",
         ["HoverSurface"] = "#FFE5E8EE",
         ["HoverBorder"] = "#FFB8C0CC",
@@ -248,15 +248,18 @@ public static class ThemeService
         bool dark = string.Equals(source.GetHex("Bg"), DarkPalette.GetHex("Bg"), StringComparison.OrdinalIgnoreCase);
         Color background = ParseColor(source.GetHex("Bg") ?? "#FF000000");
         accent = EnsureReadable(Color.FromRgb(accent.R, accent.G, accent.B), background, dark ? Colors.White : Colors.Black);
-        Color hover = Blend(accent, Colors.White, 0.14);
-        Color pressed = Blend(accent, Colors.Black, 0.18);
+        // Preserve the label contrast as the button changes state.
+        Color foreground = ContrastText(accent);
+        Color toward = foreground == Colors.White ? Colors.Black : Colors.White;
+        Color hover = Blend(accent, toward, 0.10);
+        Color pressed = Blend(accent, toward, 0.18);
         Color accentSurface = Blend(background, accent, dark ? 0.18 : 0.10);
 
         colors["Accent"] = ToHex(accent);
         colors["AccentDeep"] = ToHex(pressed);
         colors["PrimaryHover"] = ToHex(hover);
         colors["AccentSurface"] = ToHex(accentSurface);
-        colors["AccentForeground"] = ToHex(ContrastText(accent));
+        colors["AccentForeground"] = ToHex(foreground);
         colors["SelectionBrush"] = ToHex(Color.FromArgb(0x55, accent.R, accent.G, accent.B));
         colors["OverlayBorderSubtle"] = ToHex(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
         colors["OverlayBorderMedium"] = ToHex(Color.FromArgb(0x66, accent.R, accent.G, accent.B));
@@ -279,6 +282,9 @@ public static class ThemeService
         foreach (string key in new[] { "Bg", "Sidebar", "InputBackground", "SurfaceDeep", "SurfaceEditor", "SurfaceToolbar", "PanelBackground", "ThumbHost" })
             colors[key] = ToHex(window);
         colors["Surface"] = ToHex(menu);
+        colors["OverlayScrimPicker"] = ToHex(menu);
+        colors["OverlayScrimToast"] = ToHex(menu);
+        colors["OverlayScrimEditor"] = ToHex(window);
         colors["SurfaceAlt"] = ToHex(window);
         colors["ComboBoxBackground"] = ToHex(window);
         colors["Text"] = ToHex(windowText);

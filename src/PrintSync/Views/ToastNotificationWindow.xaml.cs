@@ -17,6 +17,7 @@ namespace PrintSync.Views;
 public partial class ToastNotificationWindow : Window
 {
     private readonly DispatcherTimer _timer;
+    private readonly TimeSpan _duration;
     private TimeSpan _remaining;
     private readonly Action? _openInEditor;
     private readonly Action? _revealFile;
@@ -46,16 +47,19 @@ public partial class ToastNotificationWindow : Window
         TitleText.Text = string.IsNullOrWhiteSpace(title) ? "PrintSync" : title;
         MessageText.Text = message ?? "";
         ThumbImage.Source = thumbnail;
-        ThumbImage.Visibility = thumbnail is not null ? Visibility.Visible : Visibility.Collapsed;
+        ThumbHost.Visibility = DimensionsText.Visibility = thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
+        if (thumbnail is not null) DimensionsText.Text = $"{thumbnail.PixelWidth} × {thumbnail.PixelHeight} px";
 
-        string? revealTarget = ResolveRevealTarget(filePathForActions);
-        bool canOpenEditor = _openInEditor is not null;
-        OpenButton.Visibility = canOpenEditor ? Visibility.Visible : Visibility.Collapsed;
-        FolderButton.Visibility = revealTarget is not null ? Visibility.Visible : Visibility.Collapsed;
-        CopyLinkButton.Visibility = !string.IsNullOrWhiteSpace(_url) ? Visibility.Visible : Visibility.Collapsed;
-        Cursor = _bodyClickAction is not null ? Cursors.Hand : Cursors.Arrow;
+        bool canEdit = _openInEditor is not null;
+        bool canReveal = _revealFile is not null && File.Exists(filePathForActions);
+        bool canCopyLink = !string.IsNullOrWhiteSpace(_url);
+        OpenButton.Visibility = canEdit ? Visibility.Visible : Visibility.Collapsed;
+        FolderButton.Visibility = canReveal ? Visibility.Visible : Visibility.Collapsed;
+        CopyLinkButton.Visibility = canCopyLink ? Visibility.Visible : Visibility.Collapsed;
+        ActionRow.Visibility = canEdit || canReveal || canCopyLink ? Visibility.Visible : Visibility.Collapsed;
+        Card.Cursor = _bodyClickAction is not null ? Cursors.Hand : Cursors.Arrow;
 
-        _remaining = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 2, 60));
+        _duration = _remaining = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 2, 60));
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += OnTimerTick;
         Loaded += (_, _) =>
@@ -66,16 +70,11 @@ public partial class ToastNotificationWindow : Window
         Closed += (_, _) => _timer.Stop();
     }
 
-    private static string? ResolveRevealTarget(string? filePath)
-    {
-        if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath)) return filePath;
-        return null;
-    }
-
     private void OnTimerTick(object? sender, EventArgs e)
     {
         if (_isPaused) return;
-        _remaining -= TimeSpan.FromMilliseconds(250);
+        _remaining -= _timer.Interval;
+        TimeoutScale.ScaleX = Math.Max(0, _remaining / _duration);
         if (_remaining <= TimeSpan.Zero) CloseToast();
     }
 
@@ -127,6 +126,7 @@ public partial class ToastNotificationWindow : Window
 
     private void Card_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_bodyClickAction is null) return;
         if (e.OriginalSource is DependencyObject dep)
         {
             // Ignore clicks on buttons (handled by their own Click handlers).
@@ -194,7 +194,7 @@ public static class ToastManager
 
         System.Windows.Application.Current?.Dispatcher.Invoke(() =>
         {
-            Active.RemoveAll(w => !w.IsLoaded);
+            Active.RemoveAll(w => !w.IsVisible);
             while (Active.Count >= MaxVisibleToasts)
             {
                 var oldest = Active[0];
@@ -204,23 +204,19 @@ public static class ToastManager
 
             void Reveal()
             {
-                string? target = filePath;
-                if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
-                    target = Path.Combine(AppSettings.DataDirectory, "Library");
                 try
                 {
-                    if (File.Exists(target))
-                        Process.Start("explorer.exe", $"/select,\"{target}\"");
-                    else if (Directory.Exists(target))
-                        Process.Start("explorer.exe", $"\"{target}\"");
+                    if (File.Exists(filePath))
+                        Process.Start("explorer.exe", $"/select,\"{filePath}\"");
                 }
                 catch (Exception ex) { Services.Logging.AppLog.Warn("Could not open the capture location in Explorer", ex); }
             }
 
+            Action? revealAction = File.Exists(filePath) ? Reveal : null;
             Action? bodyClick = AppSettings.NormalizeNotificationClickAction(settings.NotificationClickAction) switch
             {
-                "open_in_editor" => openInEditor ?? Reveal,
-                "open_in_explorer" => Reveal,
+                "open_in_editor" => openInEditor,
+                "open_in_explorer" => revealAction,
                 _ => null
             };
 
@@ -231,8 +227,8 @@ public static class ToastManager
                 settings.NotificationTimeoutSeconds,
                 filePath,
                 url,
-                openInEditor ?? Reveal,
-                Reveal,
+                openInEditor,
+                revealAction,
                 statusCallback,
                 bodyClick);
 
@@ -243,6 +239,8 @@ public static class ToastManager
             };
 
             Active.Add(win);
+            win.Opacity = 0;
+            win.Loaded += (_, _) => win.Opacity = 1;
             win.Show();
         });
     }
@@ -253,15 +251,20 @@ public static class ToastManager
         {
             var area = SystemParameters.WorkArea;
             double yBottom = area.Bottom - MarginBottom;
-            // Newest toast at the bottom, older ones stacked above it.
+            // In a small work area, expire an older notification instead of overlapping its actions.
             for (int i = Active.Count - 1; i >= 0; i--)
             {
                 var w = Active[i];
                 if (!w.IsLoaded) continue;
                 w.UpdateLayout();
                 double h = w.ActualHeight > 0 ? w.ActualHeight : w.DesiredSize.Height;
-                double width = w.ActualWidth > 0 ? w.ActualWidth : 372;
-                w.Left = area.Right - width - MarginRight;
+                double width = w.ActualWidth > 0 ? w.ActualWidth : w.Width;
+                if (yBottom - h < area.Top + 8 && i < Active.Count - 1)
+                {
+                    w.CloseToast(); // Closed repositions the remaining windows.
+                    return;
+                }
+                w.Left = Math.Max(area.Left, area.Right - width - MarginRight);
                 w.Top = Math.Max(area.Top + 8, yBottom - h);
                 yBottom = w.Top - Spacing;
             }

@@ -5,7 +5,7 @@
         Title="{local:Loc Editor_QrTitle}" Width="460" SizeToContent="Height" MinWidth="460"
         WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI">
-    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Bg}">
+    <Border BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource Surface}">
         <Grid Margin="20">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -13,51 +13,57 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource CloseButton}" AutomationProperties.Name="{local:Loc Dialog_Close}" ToolTip="{local:Loc Dialog_Close}" Click="Cancel_Click"/>
                 <TextBlock Text="{local:Loc Editor_QrTitle}" FontSize="17" FontFamily="Segoe UI Semibold" VerticalAlignment="Center"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource WindowButton}" Content="✕" Click="Cancel_Click"/>
             </DockPanel>
 
-            <StackPanel Grid.Row="1" Margin="0,18,0,10">
-                <TextBlock Text="{local:Loc Editor_QrText}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
-                <TextBox x:Name="TextBox" AcceptsReturn="True" TextWrapping="Wrap" Height="64" VerticalContentAlignment="Top"
-                         TextChanged="Field_Changed"/>
+            <ScrollViewer Grid.Row="1" Margin="0,18,0,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,6,0">
+                    <TextBlock Text="{local:Loc Editor_QrText}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                    <TextBox x:Name="TextBox" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" TextWrapping="Wrap" Height="64" VerticalContentAlignment="Top"
+                             TextChanged="Field_Changed"/>
 
-                <WrapPanel Margin="0,12,0,0">
-                    <StackPanel Margin="0,0,18,0">
-                        <TextBlock Text="{local:Loc Editor_QrSize}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
-                        <TextBox x:Name="SizeBox" Width="80" Text="200" TextChanged="Field_Changed"/>
-                    </StackPanel>
-                    <StackPanel Margin="0,0,18,0">
-                        <TextBlock Text="{local:Loc Editor_QrMargin}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
-                        <TextBox x:Name="MarginBox" Width="60" Text="4" TextChanged="Field_Changed"/>
-                    </StackPanel>
-                </WrapPanel>
+                    <WrapPanel Margin="0,12,0,0">
+                        <StackPanel Margin="0,0,18,0">
+                            <TextBlock Text="{local:Loc Editor_QrSize}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                            <TextBox x:Name="SizeBox" Width="80" Text="200" TextChanged="Field_Changed"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,0">
+                            <TextBlock Text="{local:Loc Editor_QrMargin}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                            <TextBox x:Name="MarginBox" Width="60" Text="4" TextChanged="Field_Changed"/>
+                        </StackPanel>
+                    </WrapPanel>
 
-                <WrapPanel Margin="0,12,0,0">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                        <TextBlock Text="{local:Loc Editor_QrForeground}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <Button x:Name="ForegroundButton" Width="34" Height="26" Click="Foreground_Click" VerticalAlignment="Center">
-                            <Border Width="20" Height="20" CornerRadius="4" Background="#FF000000" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1"/>
-                        </Button>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{local:Loc Editor_QrBackground}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <Button x:Name="BackgroundButton" Width="34" Height="26" Click="Background_Click" VerticalAlignment="Center">
-                            <Border Width="20" Height="20" CornerRadius="4" Background="#FFFFFFFF" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1"/>
-                        </Button>
-                    </StackPanel>
-                </WrapPanel>
+                    <WrapPanel Margin="0,12,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                            <TextBlock Text="{local:Loc Editor_QrForeground}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <Button x:Name="ForegroundButton" AutomationProperties.Name="{local:Loc Editor_QrForeground}" Style="{StaticResource GhostAction}" Padding="0" MinHeight="0" Width="34" Height="26" Click="Foreground_Click" VerticalAlignment="Center">
+                                <Border Width="20" Height="20" CornerRadius="4" Background="#FF000000" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1"/>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{local:Loc Editor_QrBackground}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <Button x:Name="BackgroundButton" AutomationProperties.Name="{local:Loc Editor_QrBackground}" Style="{StaticResource GhostAction}" Padding="0" MinHeight="0" Width="34" Height="26" Click="Background_Click" VerticalAlignment="Center">
+                                <Border Width="20" Height="20" CornerRadius="4" Background="#FFFFFFFF" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1"/>
+                            </Button>
+                        </StackPanel>
+                    </WrapPanel>
 
-                <Border Background="{DynamicResource SurfaceDeep}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                        CornerRadius="3" Margin="0,14,0,0" Padding="10" HorizontalAlignment="Center">
-                    <Image x:Name="PreviewImage" Width="160" Height="160" Stretch="Uniform"/>
-                </Border>
-                <TextBlock x:Name="ValidationText" Foreground="{DynamicResource Danger}" FontSize="11.5" Margin="0,8,0,0" Visibility="Collapsed"/>
-            </StackPanel>
+                    <Border Background="{DynamicResource SurfaceDeep}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                            CornerRadius="3" Margin="0,14,0,0" Padding="10" HorizontalAlignment="Center">
+                        <Grid Width="160" Height="160">
+                            <Image x:Name="PreviewImage" Stretch="Uniform"/>
+                            <TextBlock x:Name="PreviewHint" Text="{local:Loc Editor_QrPreview}" Foreground="{DynamicResource Muted}"
+                                       VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="12"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="ValidationText" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" FontSize="12" Margin="0,8,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+            </ScrollViewer>
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Style="{StaticResource GhostAction}" Content="{local:Loc Collage_Cancel}" Click="Cancel_Click" Padding="14,7" Margin="0,0,8,0"/>
-                <Button Style="{StaticResource PrimaryAction}" Content="{local:Loc Editor_QrInsert}" Click="Ok_Click" Padding="16,7" IsDefault="True"/>
+                <Button x:Name="InsertButton" Style="{StaticResource PrimaryAction}" Content="{local:Loc Editor_QrInsert}" Click="Ok_Click" Padding="16,7" IsDefault="True"/>
             </StackPanel>
         </Grid>
     </Border>

@@ -129,8 +129,8 @@ public static class TextModeSelector
         return null;
     }
 
-    /// <summary>Selects lines whose bounding-box center lies inside the rectangle, keeping reading order.</summary>
-    public static List<OcrLine> SelectLinesByRectangle(IReadOnlyList<OcrLine>? lines, double x1, double y1, double x2, double y2)
+    /// <summary>Screen capture selects line centers. The area picker also accepts a narrow drag across text.</summary>
+    public static List<OcrLine> SelectLinesByRectangle(IReadOnlyList<OcrLine>? lines, double x1, double y1, double x2, double y2, bool intersect = false)
     {
         var selected = new List<OcrLine>();
         if (lines is null) return selected;
@@ -139,6 +139,12 @@ public static class TextModeSelector
         foreach (OcrLine line in lines)
         {
             if (line is null || string.IsNullOrWhiteSpace(line.Text)) continue;
+            if (intersect)
+            {
+                if (line.X < right && line.X + line.Width > left && line.Y < bottom && line.Y + line.Height > top)
+                    selected.Add(line);
+                continue;
+            }
             double cx = line.X + line.Width / 2.0;
             double cy = line.Y + line.Height / 2.0;
             if (cx >= left && cx <= right && cy >= top && cy <= bottom) selected.Add(line);

@@ -24,6 +24,7 @@ public partial class ImageEffectOptionsWindow : Window
     public ImageEffectOptionsWindow(ImageEffectKind kind, AppSettings settings, EditorDocument document)
     {
         InitializeComponent();
+        WorkAreaMaximizer.ConstrainDialog(this);
         _kind = kind;
         _settings = settings;
 

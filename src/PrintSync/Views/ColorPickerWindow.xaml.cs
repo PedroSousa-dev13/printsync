@@ -36,6 +36,7 @@ public partial class ColorPickerWindow : Window
     public ColorPickerWindow(string initialHex, bool allowTransparent = false, AppSettings? settings = null)
     {
         InitializeComponent();
+        WorkAreaMaximizer.ConstrainDialog(this);
         _settings = settings;
         _allowTransparent = allowTransparent;
         _color = ColorParser.Parse(initialHex, ColorParser.DefaultColor);

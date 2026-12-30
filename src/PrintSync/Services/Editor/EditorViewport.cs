@@ -14,6 +14,7 @@ public sealed class EditorViewport
     /// <summary>Exact zoom menu levels from Greenshot (25..600%).</summary>
     public static readonly double[] ZoomPresets = [0.25, 0.50, 0.66, 0.75, 1.00, 2.00, 3.00, 4.00, 6.00];
 
+    private bool _fitToCanvas;
     public double Scale { get; private set; } = 1.0;
     public double OffsetX { get; private set; }
     public double OffsetY { get; private set; }
@@ -40,6 +41,7 @@ public sealed class EditorViewport
         ImageWidth = Math.Max(1.0, imageWidth);
         ImageHeight = Math.Max(1.0, imageHeight);
 
+        _fitToCanvas = zoomFactor == 1.0 && centerOn is null;
         double fit = Math.Min(CanvasWidth / ImageWidth, CanvasHeight / ImageHeight);
         if (!double.IsFinite(fit) || fit <= 0) fit = 1.0;
         Scale = ClampScale(fit * zoomFactor);
@@ -66,6 +68,7 @@ public sealed class EditorViewport
     /// <summary>Sets zoom level while keeping the image point under <paramref name="screenAnchor"/> fixed on screen.</summary>
     public double ZoomAt(PointF screenAnchor, double newScale)
     {
+        _fitToCanvas = false;
         PointF imageAnchor = ScreenToImage(screenAnchor);
         Scale = ClampScale(newScale);
         OffsetX = screenAnchor.X - imageAnchor.X * Scale;
@@ -80,6 +83,7 @@ public sealed class EditorViewport
     {
         if (centerOnImage is { } imageCenter)
         {
+            _fitToCanvas = false;
             Scale = ClampScale(newScale);
             OffsetX = CanvasWidth / 2.0 - imageCenter.X * Scale;
             OffsetY = CanvasHeight / 2.0 - imageCenter.Y * Scale;
@@ -92,6 +96,7 @@ public sealed class EditorViewport
 
     public void PanBy(double dxScreen, double dyScreen)
     {
+        _fitToCanvas = false;
         OffsetX += dxScreen;
         OffsetY += dyScreen;
     }
@@ -102,9 +107,14 @@ public sealed class EditorViewport
         ImageHeight = Math.Max(1.0, imageHeight);
     }
 
-    /// <summary>Updates canvas dimensions preserving the current center image point (used on window resize).</summary>
+    /// <summary>Refit after a tool bar or window resize, preserving manual zoom and pan once the user takes control.</summary>
     public void UpdateCanvasSize(double newCanvasWidth, double newCanvasHeight)
     {
+        if (_fitToCanvas)
+        {
+            ComputeBestFit(newCanvasWidth, newCanvasHeight, ImageWidth, ImageHeight);
+            return;
+        }
         double oldW = CanvasWidth, oldH = CanvasHeight;
         if (oldW <= 0 || oldH <= 0)
         {

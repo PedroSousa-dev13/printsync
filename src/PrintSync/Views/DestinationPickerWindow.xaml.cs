@@ -10,7 +10,6 @@ using PrintSync.Services;
 using PrintSync.Services.Destinations;
 using PrintSync.Services.Localization;
 using Bitmap = System.Drawing.Bitmap;
-using Brushes = System.Windows.Media.Brushes;
 using DataObject = System.Windows.DataObject;
 using DragDrop = System.Windows.DragDrop;
 using Forms = System.Windows.Forms;
@@ -44,59 +43,71 @@ public partial class DestinationPickerWindow : Window
         ThumbImage.Source = ScreenCapture.FromPng(ctx.PngBytes);
         DimensionsText.Text = $"{ctx.Width} × {ctx.Height} px";
         DragHintText.Text = loc.Get("Picker_DragShort");
-        FooterText.Text = ctx.Settings.SaveToLibrary
+        FooterText.Text = File.Exists(ctx.LibraryFilePath)
             ? loc.Get("Picker_FooterSaved")
             : loc.Get("Picker_FooterEsc");
 
         int keyNumber = 1;
         foreach (IDestinationHandler handler in availableHandlers)
         {
-            if (keyNumber > 9) break;
             string id = handler.Id;
             int shortcut = keyNumber++;
 
+            string label = DestinationCatalog.LabelFor(id, ctx.Settings);
+            var key = new TextBlock
+            {
+                Text = shortcut.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 12
+            };
+            key.SetResourceReference(ForegroundProperty, "Muted");
             var keyBorder = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x25, 0x18)),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(7, 1, 7, 1),
-                MinWidth = 26,
-                Child = new TextBlock
-                {
-                    Text = shortcut.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xD8, 0xA6)),
-                    FontFamily = new FontFamily("Segoe UI Semibold"),
-                    FontSize = 12,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Width = 24, Height = 22,
+                Margin = new Thickness(10, 0, 0, 0),
+                Child = key
             };
-
-            var grid = new Grid { Margin = new Thickness(2, 0, 0, 0) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.Children.Add(keyBorder);
-
-            var textStack = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(textStack, 1);
-            textStack.Children.Add(new TextBlock
+            keyBorder.SetResourceReference(Border.BorderBrushProperty, "LineStrong");
+            DockPanel.SetDock(keyBorder, Dock.Right);
+            var row = new DockPanel();
+            if (shortcut <= 9) row.Children.Add(keyBorder);
+            string icon = id switch
             {
-                Text = DestinationCatalog.LabelFor(id, ctx.Settings),
-                FontSize = 12.5,
-                FontFamily = new FontFamily("Segoe UI Semibold"),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF1, 0xEC))
+                "open_editor" => "IconEdit",
+                "save_direct" => "IconSave",
+                "save_as" => "IconFolder",
+                "copy_image" => "IconCopy",
+                "copy_ocr" => "IconOcr",
+                "copy_path" => "IconLink",
+                "print" => "IconPrint",
+                "upload" => "IconUpload",
+                _ => "IconExternal"
+            };
+            row.Children.Add(new System.Windows.Shapes.Path
+            {
+                Style = (Style)FindResource("LineIcon"),
+                Data = (Geometry)FindResource(icon),
+                Margin = new Thickness(0, 0, 11, 0)
             });
-            grid.Children.Add(textStack);
-
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
             var btn = new Button
             {
-                Style = (Style)FindResource("GhostAction"),
+                Style = (Style)FindResource("QuietButton"),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(0, 0, 0, 6),
-                Content = grid
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 1, 0, 1),
+                Content = row,
+                ToolTip = label
             };
+            System.Windows.Automation.AutomationProperties.SetName(btn, label);
             btn.Click += (_, _) => ChooseDestination(id);
             DestinationsPanel.Children.Add(btn);
             _entries.Add(new PickerEntry(id, btn));
@@ -132,7 +143,10 @@ public partial class DestinationPickerWindow : Window
 
         double cursorXDip = cursor.X / dpi.DpiScaleX;
         double cursorYDip = cursor.Y / dpi.DpiScaleY;
-        double w = ActualWidth > 0 ? ActualWidth : 312;
+        MaxWidth = Math.Max(1, workRightDip - workLeftDip - 16);
+        MaxHeight = Math.Max(1, workBottomDip - workTopDip - 16);
+        UpdateLayout();
+        double w = ActualWidth > 0 ? ActualWidth : Width;
         double h = ActualHeight > 0 ? ActualHeight : DesiredSize.Height;
 
         double left = Math.Clamp(cursorXDip + 14, workLeftDip + 8, Math.Max(workLeftDip + 8, workRightDip - w - 8));

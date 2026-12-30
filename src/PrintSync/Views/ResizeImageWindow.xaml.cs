@@ -6,13 +6,13 @@ namespace PrintSync.Views;
 public partial class ResizeImageWindow : Window
 {
     private readonly double _aspectRatio;
-    private bool _syncing;
+    // XAML can raise ValueChanged before both steppers and the checkbox exist.
+    private bool _syncing = true;
 
     public ResizeImageWindow(int width, int height)
     {
         InitializeComponent();
         _aspectRatio = Math.Max(1, width) / (double)Math.Max(1, height);
-        _syncing = true;
         WidthStepper.Value = Math.Clamp(width, 1, 16384);
         HeightStepper.Value = Math.Clamp(height, 1, 16384);
         _syncing = false;

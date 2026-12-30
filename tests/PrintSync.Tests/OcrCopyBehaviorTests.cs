@@ -9,6 +9,42 @@ namespace PrintSync.Tests;
 public sealed class OcrCopyBehaviorTests
 {
     [Fact]
+    public void CtrlClick_TogglesDisjointLinesInReadingOrderWithoutDuplicates()
+    {
+        OcrLine first = new() { Text = "A" }, second = new() { Text = "B" }, third = new() { Text = "C" };
+        var selection = new OcrLineSelection([first, second, third]);
+        selection.Click(third, control: false);
+        selection.Click(first, control: true);
+        Assert.Equal($"A{Environment.NewLine}C", selection.Text);
+        selection.Click(third, control: true);
+        Assert.Equal("A", selection.Text);
+        selection.Click(first, control: true);
+        Assert.Empty(selection.Text);
+        selection.Select([first, third], additive: false);
+        selection.Click(second, control: false);
+        Assert.Equal("B", selection.Text);
+    }
+
+    [Fact]
+    public void CtrlDrag_AccumulatesTouchedLinesWithoutChangingScreenCaptureRules()
+    {
+        OcrLine[] lines = Enumerable.Range(1, 3).Select(i => new OcrLine
+        {
+            Text = i.ToString(), X = 10, Width = 100, Y = 20 * i, Height = 10
+        }).ToArray();
+        var selection = new OcrLineSelection(lines);
+        selection.Click(lines[2], control: false);
+        Assert.Empty(TextModeSelector.SelectLinesByRectangle(lines, 12, 21, 12, 45));
+        var touched = TextModeSelector.SelectLinesByRectangle(lines, 12, 21, 12, 45, intersect: true);
+        Assert.Equal(2, touched.Count);
+        selection.Select(touched, additive: true);
+        selection.Select(touched, additive: true);
+        Assert.Equal(string.Join(Environment.NewLine, "1", "2", "3"), selection.Text);
+        selection.Select([], additive: false);
+        Assert.Empty(selection.Text);
+    }
+
+    [Fact]
     public void NewSettings_DefaultToInteractiveAreaSelection()
     {
         var settings = new AppSettings();

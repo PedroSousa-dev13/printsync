@@ -2,36 +2,43 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PrintSync.Services.Localization"
-        Title="{local:Loc Settings_PostCaptureMode}" Width="312" SizeToContent="Height"
+        Title="{local:Loc Settings_PostCaptureMode}" Width="342" UseLayoutRounding="True" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         WindowStartupLocation="Manual" Focusable="True"
         FontFamily="Segoe UI" Foreground="{DynamicResource Text}"
         Deactivated="Window_Deactivated" PreviewKeyDown="Window_PreviewKeyDown">
-    <Border Background="{DynamicResource OverlayScrimPicker}" BorderBrush="{DynamicResource OverlayBorderMedium}" BorderThickness="1.2" CornerRadius="4" Padding="12">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="5" Opacity="0.5" Color="Black"/>
-        </Border.Effect>
-        <StackPanel>
-            <Border x:Name="ThumbHost" Background="{DynamicResource ThumbHost}" CornerRadius="3" Padding="8" Cursor="SizeAll"
+    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="9" Padding="8">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border x:Name="ThumbHost" Background="{DynamicResource SurfaceAlt}" CornerRadius="5" Padding="10" Cursor="SizeAll"
                     ToolTip="{local:Loc Picker_DragHint}"
                     MouseLeftButtonDown="ThumbHost_MouseLeftButtonDown" MouseMove="ThumbHost_MouseMove">
-                <StackPanel Orientation="Horizontal">
+                <DockPanel>
                     <Border Width="84" Height="50" Background="{DynamicResource SurfaceDeep}" CornerRadius="3" ClipToBounds="True">
-                        <Image x:Name="ThumbImage" Stretch="Uniform"/>
+                        <Image x:Name="ThumbImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="DimensionsText" FontFamily="Segoe UI Semibold" FontSize="12.5" Foreground="{DynamicResource Text}"/>
-                        <TextBlock x:Name="DragHintText" FontSize="10.5" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="DimensionsText" FontFamily="Segoe UI Semibold" FontSize="13" Foreground="{DynamicResource Text}"/>
+                        <TextBlock x:Name="DragHintText" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
                     </StackPanel>
-                </StackPanel>
+                </DockPanel>
             </Border>
 
-            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+            <ScrollViewer Grid.Row="1" MaxHeight="420" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Margin="0,6">
                 <StackPanel x:Name="DestinationsPanel"/>
             </ScrollViewer>
 
-            <TextBlock x:Name="FooterText" FontSize="10.5" Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-        </StackPanel>
+            <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,9,10,3">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="Esc" Foreground="{DynamicResource Muted}" Margin="12,0,0,0"/>
+                    <TextBlock x:Name="FooterText" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Border>
 </Window>

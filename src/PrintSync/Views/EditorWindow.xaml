@@ -4,27 +4,41 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:PrintSync.Controls"
         xmlns:local="clr-namespace:PrintSync.Services.Localization"
-        Title="{local:Loc Editor_Title}" Icon="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Height="820" Width="1280" MinWidth="1220" MinHeight="640"
+        Title="{local:Loc Editor_Title}" Icon="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Height="820" Width="1280" MinWidth="860" MinHeight="520" UseLayoutRounding="True" FontSize="13"
         WindowStartupLocation="CenterOwner" WindowStyle="None"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
         SourceInitialized="EditorWindow_SourceInitialized" StateChanged="EditorWindow_StateChanged"
         FontFamily="Segoe UI" PreviewKeyDown="Window_PreviewKeyDown" PreviewKeyUp="Window_PreviewKeyUp" PreviewMouseWheel="Window_PreviewMouseWheel">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+        <shell:WindowChrome CaptionHeight="48" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
+        <Geometry x:Key="IconResize">M3 9V3h6 M3 3l7 7 M15 21h6v-6 M21 21l-7-7</Geometry>
+        <Geometry x:Key="IconRotateClockwise">M20 5v6h-6 M20 11a8 8 0 1 0-2 7</Geometry>
+        <Geometry x:Key="IconRotateCounterClockwise">M4 5v6h6 M4 11a8 8 0 1 1 2 7</Geometry>
+        <Geometry x:Key="IconFlipHorizontal">M12 2v3 M12 9v6 M12 19v3 M2 18h6V6z M22 18h-6V6z</Geometry>
+        <Geometry x:Key="IconFlipVertical">M2 12h3 M9 12h6 M19 12h3 M6 2v6h12z M6 22v-6h12z</Geometry>
+        <Geometry x:Key="IconEffectGrayscale">M3 4h18v16H3z M9 4v16 M15 4v16 M5 5v13 M7 5v13 M12 5v13</Geometry>
+        <Geometry x:Key="IconEffectInvert">M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18 M12 3v18 M8 10v4 M6 12h4 M15 12h4</Geometry>
+        <Geometry x:Key="IconAddBorder">M3 3h18v18H3z M7 7h10v10H7z</Geometry>
+        <Geometry x:Key="IconAddDropShadow">M3 3h13v13H3z M9 19v2h12V9h-2</Geometry>
+        <Geometry x:Key="IconAddTornEdges">M3 4h18v15l-5-3-4 4-5-3-4 3z</Geometry>
+        <Geometry x:Key="IconInsertQr">M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 15h2v2h4 M15 20v1 M21 21v-1 M21 14v-1</Geometry>
+
         <Style x:Key="ToolChip" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,1,0"/>
+            <Setter Property="Margin" Value="0,1"/>
             <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="b" Background="Transparent" BorderBrush="Transparent"
-                                BorderThickness="1" CornerRadius="4" Padding="5,3">
+                                BorderThickness="1" CornerRadius="4" Padding="9,2">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -34,8 +48,9 @@
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSurface}"/>
-                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource SelectionBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.4"/>
@@ -46,133 +61,21 @@
             </Setter>
         </Style>
 
-        <Style x:Key="ToolButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,1,0"/>
-            <Setter Property="MinHeight" Value="26"/>
-            <Setter Property="Padding" Value="5,3"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="{DynamicResource SurfaceAlt}"/>
-                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Line}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSurface}"/>
-                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="ToolButtonIcon" TargetType="Path">
-            <Setter Property="Width" Value="12"/>
-            <Setter Property="Height" Value="12"/>
-            <Setter Property="Stretch" Value="Uniform"/>
-            <Setter Property="Stroke" Value="{Binding Path=Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-            <Setter Property="StrokeThickness" Value="1.8"/>
-            <Setter Property="StrokeStartLineCap" Value="Round"/>
-            <Setter Property="StrokeEndLineCap" Value="Round"/>
-            <Setter Property="StrokeLineJoin" Value="Round"/>
-            <Setter Property="Margin" Value="0,0,3,0"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="ToolIcon" TargetType="Path">
-            <Setter Property="Width" Value="12"/>
-            <Setter Property="Height" Value="12"/>
-            <Setter Property="Stretch" Value="Uniform"/>
-            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-            <Setter Property="StrokeThickness" Value="1.8"/>
-            <Setter Property="StrokeStartLineCap" Value="Round"/>
-            <Setter Property="StrokeEndLineCap" Value="Round"/>
-            <Setter Property="StrokeLineJoin" Value="Round"/>
-            <Setter Property="Margin" Value="0,0,3,0"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="ToolGroup" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource Surface}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="Padding" Value="10,6"/>
-            <Setter Property="Margin" Value="0,0,8,8"/>
+        <Style x:Key="ToolIcon" TargetType="Path" BasedOn="{StaticResource LineIcon}">
+            <Setter Property="Margin" Value="0,0,10,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+                    <Setter Property="Stroke" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="ToolGroupLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-            <Setter Property="Margin" Value="2,0,0,4"/>
-        </Style>
-
-        <Style x:Key="ToolGroupDivider" TargetType="Border">
-            <Setter Property="Width" Value="1"/>
-            <Setter Property="Background" Value="{DynamicResource LineStrong}"/>
-            <Setter Property="Margin" Value="4,5"/>
-            <Setter Property="VerticalAlignment" Value="Stretch"/>
-        </Style>
-
-        <Style x:Key="CurvedArrowIcon" TargetType="Path">
-            <Setter Property="Width" Value="15"/>
-            <Setter Property="Height" Value="15"/>
-            <Setter Property="Stretch" Value="Uniform"/>
-            <Setter Property="Stroke" Value="{Binding Path=Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-            <Setter Property="StrokeThickness" Value="2"/>
-            <Setter Property="StrokeStartLineCap" Value="Round"/>
-            <Setter Property="StrokeEndLineCap" Value="Round"/>
-            <Setter Property="StrokeLineJoin" Value="Round"/>
-        </Style>
-
-        <Style x:Key="ToolActionButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="9,4"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="MinHeight" Value="28"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,1,4,1"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="{DynamicResource SurfaceAlt}"/>
-                                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSurface}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.35"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="Margin" Value="10,0,4,5"/>
+            <Setter Property="VerticalAlignment" Value="Bottom"/>
         </Style>
 
         <Style x:Key="MiniToggle" TargetType="ToggleButton">
@@ -225,34 +128,9 @@
             </Setter>
         </Style>
 
-        <Style x:Key="EditorCheck" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-            <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="box" Width="16" Height="16" CornerRadius="3" Background="{DynamicResource InputBackground}"
-                                    BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" VerticalAlignment="Center">
-                                <Path x:Name="tick" Data="M 3.5 8 L 6.5 11 L 12.5 4" Stroke="{DynamicResource AccentForeground}" StrokeThickness="2" Visibility="Collapsed"/>
-                            </Border>
-                            <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="box" Property="Background" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource BaseComboBoxStyle}">
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="FontSize" Value="12.5"/>
         </Style>
 
         <Style x:Key="ColorSwatchButton" TargetType="Button">
@@ -263,7 +141,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Line}" BorderThickness="1.5" CornerRadius="3"/>
+                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Line}" BorderThickness="1.5" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
@@ -273,17 +153,13 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="PropPill" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource Bg}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="Padding" Value="10,5"/>
-            <Setter Property="Margin" Value="0,4,8,4"/>
+        <Style x:Key="PropertyGroup" TargetType="Border">
+            <Setter Property="Margin" Value="0,3,18,3"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="PropLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
         </Style>
@@ -291,216 +167,209 @@
 
     <Grid Background="{DynamicResource Bg}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="44"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="48"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="50"/>
         </Grid.RowDefinitions>
-
-        <!-- Title bar: clean caption on left, window chrome buttons on right -->
-        <Border Grid.Row="0" Background="Transparent">
-            <Grid Margin="20,0,10,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="{local:Loc Editor_Title}" FontFamily="Segoe UI Semibold" FontSize="14" VerticalAlignment="Center"/>
-                    <Border Width="1" Height="18" Background="{DynamicResource LineStrong}" Margin="12,0,10,0" VerticalAlignment="Center"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button x:Name="UndoButton" Style="{StaticResource ToolActionButton}" Click="Undo_Click"
-                                IsEnabled="False" Width="28" Height="28" MinHeight="28" Padding="0" Margin="0"
-                                ToolTip="{local:Loc Editor_UndoTooltip}" AutomationProperties.Name="{local:Loc Editor_Undo}">
-                            <Path Data="M9.5 5L3.5 11L9.5 17 M4.5 11H15.5a4.5 4.5 0 0 1 0 9H11" Style="{StaticResource CurvedArrowIcon}"/>
-                        </Button>
-                        <Button x:Name="UndoHistoryButton" Style="{StaticResource ToolActionButton}" Content="▾" Click="UndoHistory_Click"
-                                IsEnabled="False" Width="20" Height="28" MinHeight="28" Padding="0" FontSize="10" Margin="2,0,4,0"
-                                ToolTip="{local:Loc Editor_UndoHistoryTooltip}" AutomationProperties.Name="{local:Loc Editor_UndoHistoryTooltip}"/>
-                        <Button x:Name="RedoButton" Style="{StaticResource ToolActionButton}" Click="Redo_Click"
-                                IsEnabled="False" Width="28" Height="28" MinHeight="28" Padding="0" Margin="0"
-                                ToolTip="{local:Loc Editor_RedoTooltip}" AutomationProperties.Name="{local:Loc Editor_Redo}">
-                            <Path Data="M14.5 5L20.5 11L14.5 17 M19.5 11H8.5a4.5 4.5 0 0 0 0 9H13" Style="{StaticResource CurvedArrowIcon}"/>
-                        </Button>
-                    </StackPanel>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Style="{StaticResource WindowButton}" Content="—" Click="MinimizeWindow_Click"
+        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="16,0,6,0" LastChildFill="False">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="CopyTextButton" Style="{StaticResource QuietButton}" Click="CopyText_Click"
+                            Content="{local:Loc Action_CopyText}" ContentTemplate="{StaticResource IconLabel}" Tag="{StaticResource IconOcr}"
+                            ToolTip="{local:Loc Tooltip_CopyText}" AutomationProperties.Name="{local:Loc Action_CopyText}"/>
+                    <Button x:Name="RedactTextButton" Style="{StaticResource QuietButton}" Click="RedactText_Click"
+                            Content="{local:Loc Editor_RedactText}" ContentTemplate="{StaticResource IconLabel}" Tag="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M3 3l18 18 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
+                            ToolTip="{local:Loc Editor_RedactTextTooltip}" AutomationProperties.Name="{local:Loc Editor_RedactText}"/>
+                    <Border Background="{DynamicResource Line}" Width="1" Height="18" Margin="8,0"/>
+                    <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="MinimizeWindow_Click"
                             ToolTip="{local:Loc Tooltip_Minimize}" AutomationProperties.Name="{local:Loc Tooltip_Minimize}"/>
-                    <Button x:Name="MaximizeWindowButton" Style="{StaticResource WindowButton}" Content="□" Click="ToggleWindowState_Click"
+                    <Button x:Name="MaximizeWindowButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="ToggleWindowState_Click"
                             ToolTip="{local:Loc Tooltip_MaximizeRestore}" AutomationProperties.Name="{local:Loc Tooltip_MaximizeRestore}"/>
-                    <Button Style="{StaticResource WindowButton}" Content="✕" Click="Cancel_Click"
+                    <Button Style="{StaticResource CloseButton}" Click="Cancel_Click"
                             ToolTip="{local:Loc Dialog_Close}" AutomationProperties.Name="{local:Loc Dialog_Close}"/>
                 </StackPanel>
-            </Grid>
+                <Image Source="pack://application:,,,/PrintSync;component/Assets/PrintSync.png" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="10,0,18,0"/>
+                <Border Background="{DynamicResource Line}" Width="1" Height="18" Margin="0,0,8,0"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="UndoButton" Style="{StaticResource QuietButton}" Click="Undo_Click" IsEnabled="False" Width="32" Padding="0"
+                            ToolTip="{local:Loc Editor_UndoTooltip}" AutomationProperties.Name="{local:Loc Editor_Undo}">
+                        <Path Data="M9.5 5L3.5 11L9.5 17 M4.5 11H15.5a4.5 4.5 0 0 1 0 9H11" Style="{StaticResource LineIcon}"/>
+                    </Button>
+                    <Button x:Name="UndoHistoryButton" Style="{StaticResource QuietButton}" Click="UndoHistory_Click" IsEnabled="False" Width="20" Padding="0"
+                            ToolTip="{local:Loc Editor_UndoHistoryTooltip}" AutomationProperties.Name="{local:Loc Editor_UndoHistoryTooltip}">
+                        <Path Style="{StaticResource ChevronDown}" Margin="0"/>
+                    </Button>
+                    <Button x:Name="RedoButton" Style="{StaticResource QuietButton}" Click="Redo_Click" IsEnabled="False" Width="32" Padding="0"
+                            ToolTip="{local:Loc Editor_RedoTooltip}" AutomationProperties.Name="{local:Loc Editor_Redo}">
+                        <Path Data="M14.5 5L20.5 11L14.5 17 M19.5 11H8.5a4.5 4.5 0 0 0 0 9H13" Style="{StaticResource LineIcon}"/>
+                    </Button>
+                    <Border Background="{DynamicResource Line}" Width="1" Height="18" Margin="8,0"/>
+                    <Button x:Name="InsertImageButton" Style="{StaticResource QuietButton}" Content="{local:Loc Editor_ShortInsert}" ContentTemplate="{StaticResource MenuLabel}"
+                            Click="InsertImage_Click" ToolTip="{local:Loc Editor_InsertImageTitle}"/>
+                    <Button x:Name="ImageMenuButton" Style="{StaticResource QuietButton}" Content="{local:Loc Editor_ImageMenu}" ContentTemplate="{StaticResource MenuLabel}"
+                            Click="ImageMenu_Click"/>
+                </StackPanel>
+            </DockPanel>
         </Border>
 
-        <!-- Toolbars: balanced 3x2 grid of functional groups (equal column widths and row heights) -->
-        <StackPanel Grid.Row="1" Margin="14,2,14,6">
-            <!-- Single-line tool ribbon grouped by function with vertical dividers -->
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="6,3" Margin="0,0,0,6">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton x:Name="SelectToolRadio" Style="{StaticResource ToolChip}" Tag="Select" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Select}">
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="166"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border Grid.RowSpan="4" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+                <ScrollViewer x:Name="ToolScroll" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="9,8,7,8">
+                    <UniformGrid Columns="1" Height="{Binding ViewportHeight, ElementName=ToolScroll}" MinHeight="522" MaxHeight="648" VerticalAlignment="Top">
+                        <RadioButton x:Name="SelectToolRadio" Style="{StaticResource ToolChip}" Tag="Select" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Select}" AutomationProperties.Name="{local:Loc Editor_Tool_Select}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M5 3l14 9-6 1.5L9.5 19z"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Select}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Crop" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Crop}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Crop" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Crop}" AutomationProperties.Name="{local:Loc Editor_Tool_Crop}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M6 2v14a2 2 0 0 0 2 2h14 M2 6h14a2 2 0 0 1 2 2v14"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Crop}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <Border Style="{StaticResource ToolGroupDivider}"/>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Arrow" GroupName="Tool" IsChecked="True" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Arrow}">
+                        <TextBlock Text="{local:Loc Editor_Shapes}" Style="{StaticResource ToolGroupLabel}"/>
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Arrow" GroupName="Tool" IsChecked="True" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Arrow}" AutomationProperties.Name="{local:Loc Editor_Tool_Arrow}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M3 12h17 M14 6l6 6-6 6"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Arrow}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Rectangle" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Rectangle}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Rectangle" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Rectangle}" AutomationProperties.Name="{local:Loc Editor_Tool_Rectangle}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M4 5h16v14H4z"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Rectangle}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Ellipse" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Ellipse}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Ellipse" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Ellipse}" AutomationProperties.Name="{local:Loc Editor_Tool_Ellipse}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M12 5C6.5 5 3 8 3 12s3.5 7 9 7 9-3 9-7-3.5-7-9-7z"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Ellipse}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Line" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Line}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Line" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Line}" AutomationProperties.Name="{local:Loc Editor_Tool_Line}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M4 19L20 5"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Line}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <Border Style="{StaticResource ToolGroupDivider}"/>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Freehand" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Freehand}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Freehand" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Freehand}" AutomationProperties.Name="{local:Loc Editor_Tool_Freehand}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource ToolIcon}" Data="M12 19l7-7-3-3-7 7-1 4z M15 6l3-3 3 3-3 3"/>
+                                <Path Style="{StaticResource ToolIcon}" Data="M3 21l1-5L17 3l4 4L8 20z M14 6l4 4"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Freehand}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Text" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_TextInline}">
+                        <TextBlock Text="{local:Loc Editor_Annotate}" Style="{StaticResource ToolGroupLabel}"/>
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Text" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_TextInline}" AutomationProperties.Name="{local:Loc Editor_Tool_Text}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M5 5h14 M12 5v14 M8 19h8"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Text}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="SpeechBubble" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_SpeechBubble}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="SpeechBubble" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_SpeechBubble}" AutomationProperties.Name="{local:Loc Editor_Tool_SpeechBubble}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M4 4h16v12H8l-4 4V4z"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_SpeechBubble}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="StepLabel" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_StepLabel}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="StepLabel" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_StepLabel}" AutomationProperties.Name="{local:Loc Editor_Tool_StepLabel}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M12 3C6.5 3 3 6.5 3 12s3.5 9 9 9 9-3.5 9-9-3.5-9-9-9z M10 9l2-2v10"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_StepLabel}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <Border Style="{StaticResource ToolGroupDivider}"/>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Highlight" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Highlight}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Highlight" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Highlight}" AutomationProperties.Name="{local:Loc Editor_Tool_Highlight}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M4 20h4l11-11-4-4L4 16v4z M13 5l4 4"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Highlight}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Magnify" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Magnify}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Magnify" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Magnify}" AutomationProperties.Name="{local:Loc Editor_Tool_Magnify}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M10 18C5.6 18 2 14.4 2 10S5.6 2 10 2s8 3.6 8 8-3.6 8-8 8z M21 21l-6-6 M7 10h6 M10 7v6"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Magnify}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <Border Style="{StaticResource ToolGroupDivider}"/>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Blur" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Blur}">
+                        <TextBlock Text="{local:Loc Editor_Privacy}" Style="{StaticResource ToolGroupLabel}"/>
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Blur" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Blur}" AutomationProperties.Name="{local:Loc Editor_Tool_Blur}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M4 7c3-2 5 2 8 0s5 2 8 0 M4 12c3-2 5 2 8 0s5 2 8 0 M4 17c3-2 5 2 8 0s5 2 8 0"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Blur}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Pixelate" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Pixelate}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Pixelate" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Pixelate}" AutomationProperties.Name="{local:Loc Editor_Tool_Pixelate}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource ToolIcon}" Data="M4 4h5v5H4z M15 4h5v5h-5z M9.5 9.5h5v5h-5z M4 15h5v5H4z M15 15h5v5h-5z"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Pixelate}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Style="{StaticResource ToolChip}" Tag="Blackout" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Blackout}">
+                        <RadioButton Style="{StaticResource ToolChip}" Tag="Blackout" GroupName="Tool" Checked="Tool_Checked" ToolTip="{local:Loc Editor_Hint_Blackout}" AutomationProperties.Name="{local:Loc Editor_Tool_Blackout}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Data="M4 4h16v16H4z" Width="12" Height="12" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"
+                                <Path Data="M4 4h16v16H4z" Width="15" Height="15" Stretch="Uniform" Margin="0,0,11,0" VerticalAlignment="Center"
                                       Fill="{Binding Path=Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                                 <TextBlock Text="{local:Loc Editor_Tool_Blackout}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </RadioButton>
-                        <Button x:Name="RedactTextButton" Style="{StaticResource ToolButton}" Click="RedactText_Click"
-                                VerticalAlignment="Center"
-                                ToolTip="{local:Loc Editor_RedactTextTooltip}" AutomationProperties.Name="{local:Loc Editor_RedactText}">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource ToolButtonIcon}" Data="M3.5 16.5L13 7 M11.5 5.5L14.5 8.5 M14 3V5.5 M20.5 9H18 M18.5 2.5L20 4 M20 2.5L18.5 4"/>
-                                <TextBlock Text="{local:Loc Editor_RedactText}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="CopyTextButton" Style="{StaticResource ToolButton}" Click="CopyText_Click"
-                                VerticalAlignment="Center"
-                                ToolTip="{local:Loc Tooltip_CopyText}" AutomationProperties.Name="{local:Loc Action_CopyText}">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource ToolButtonIcon}" Data="M9 9h10v11H9z M5 15V4h10"/>
-                                <TextBlock Text="{local:Loc Action_CopyText}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                </StackPanel>
+                    </UniformGrid>
+                </ScrollViewer>
             </Border>
 
-            <!-- Contextual PropertiesBar: each property group in its own compact card -->
-            <Border x:Name="PropertiesBar" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
-                    BorderThickness="1" CornerRadius="6" Margin="0,0,0,8" Padding="10,6" Visibility="Collapsed">
-                <WrapPanel VerticalAlignment="Center" Margin="0,-4,0,-4">
-                    <Border x:Name="CropActionGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{local:Loc Editor_CropPreview}" Style="{StaticResource PropLabel}"/>
-                            <ComboBox x:Name="CropModeBox" Height="26" Width="132" Margin="0,0,6,0" SelectionChanged="CropModeBox_SelectionChanged">
+            <!-- Only properties of the current selection are shown. -->
+            <Border Grid.Column="1" x:Name="PropertiesBar" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+                    BorderThickness="0,0,0,1" Padding="14,6,0,6" Visibility="Collapsed">
+                <WrapPanel VerticalAlignment="Center">
+                    <Border x:Name="CropActionGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+
+                            <ComboBox x:Name="CropModeBox" ToolTip="{local:Loc Editor_CropPreview}" AutomationProperties.Name="{local:Loc Editor_CropPreview}" Height="30" Width="166" Margin="0,0,6,0" SelectionChanged="CropModeBox_SelectionChanged">
                                 <ComboBoxItem Content="{local:Loc CropMode_Free}" Tag="Free" IsSelected="True"/>
                                 <ComboBoxItem Content="{local:Loc CropMode_FullWidth}" Tag="FullWidth"/>
                                 <ComboBoxItem Content="{local:Loc CropMode_FullHeight}" Tag="FullHeight"/>
                             </ComboBox>
-                            <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_CropAuto}" Click="CropAuto_Click" Height="26" Padding="10,0" FontSize="11.5" Margin="0,0,6,0"/>
-                            <Button Style="{StaticResource PrimaryAction}" Content="{local:Loc Editor_CropConfirm}" Click="CropConfirm_Click" Height="26" Padding="10,0" FontSize="11.5" Margin="0,0,6,0"/>
-                            <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_CropCancel}" Click="CropCancel_Click" Height="26" Padding="10,0" FontSize="11.5"/>
-                        </StackPanel>
+                            <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_CropAuto}" Click="CropAuto_Click" Height="30" Padding="10,0" FontSize="12" Margin="0,0,6,0"/>
+                            <Button x:Name="ConfirmCropButton" Style="{StaticResource PrimaryAction}" Content="{local:Loc Editor_CropConfirm}" Click="CropConfirm_Click" Height="30" Padding="10,0" FontSize="12" Margin="0,0,6,0"/>
+                            <Button x:Name="CancelCropButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_CropCancel}" Click="CropCancel_Click" Height="30" Padding="10,0" FontSize="12"/>
+                        </WrapPanel>
                     </Border>
 
-                    <Border x:Name="LineColorGroup" Style="{StaticResource PropPill}">
+                    <Border x:Name="LineColorGroup" Style="{StaticResource PropertyGroup}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_LineColor}" Style="{StaticResource PropLabel}"/>
-                            <Button x:Name="LineColorButton" Style="{StaticResource ColorSwatchButton}" Click="LineColorButton_Click"/>
+                            <Button x:Name="LineColorButton" ToolTip="{local:Loc Editor_LineColor}" AutomationProperties.Name="{local:Loc Editor_LineColor}" Style="{StaticResource ColorSwatchButton}" Click="LineColorButton_Click"/>
                             <TextBlock x:Name="LineColorHexText" Foreground="{DynamicResource Text}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" MinWidth="62"/>
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="FillGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="FillGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_FillColor}" Style="{StaticResource PropLabel}"/>
-                            <Button x:Name="FillColorButton" Style="{StaticResource ColorSwatchButton}" Click="FillColorButton_Click"/>
-                            <Button Style="{StaticResource GhostAction}" Content="Ø" Height="26" Padding="7,0" FontSize="12" Margin="4,0,0,0" Click="FillTransparent_Click" ToolTip="{local:Loc ColorPicker_Transparent}"/>
+                            <Button x:Name="FillColorButton" ToolTip="{local:Loc Editor_FillColor}" AutomationProperties.Name="{local:Loc Editor_FillColor}" Style="{StaticResource ColorSwatchButton}" Click="FillColorButton_Click"/>
+                            <Button Style="{StaticResource GhostAction}" Content="∅" AutomationProperties.Name="{local:Loc ColorPicker_Transparent}" Height="30" Padding="7,0" FontSize="12" Margin="4,0,0,0" Click="FillTransparent_Click" ToolTip="{local:Loc ColorPicker_Transparent}"/>
                             <TextBlock x:Name="FillColorHexText" Foreground="{DynamicResource Text}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" MinWidth="62"/>
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="StrokeGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="StrokeGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_StrokeWidth}" Style="{StaticResource PropLabel}"/>
-                            <controls:NumericStepper x:Name="StrokeStepper" Minimum="1" Maximum="30" Width="82" Height="26" Value="4" ValueChanged="StrokeStepper_ValueChanged"/>
+                            <controls:NumericStepper x:Name="StrokeStepper" ToolTip="{local:Loc Editor_StrokeWidth}" AutomationProperties.Name="{local:Loc Editor_StrokeWidth}" Minimum="1" Maximum="30" Width="86" Height="30" Value="4" ValueChanged="StrokeStepper_ValueChanged"/>
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="ArrowHeadGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="ArrowHeadGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_ArrowHeads}" Style="{StaticResource PropLabel}"/>
-                            <ComboBox x:Name="ArrowHeadBox" Height="26" Width="108" SelectionChanged="ArrowHeadBox_SelectionChanged">
+                            <ComboBox x:Name="ArrowHeadBox" ToolTip="{local:Loc Editor_ArrowHeads}" AutomationProperties.Name="{local:Loc Editor_ArrowHeads}" Height="30" Width="138" SelectionChanged="ArrowHeadBox_SelectionChanged">
                                 <ComboBoxItem Content="{local:Loc ArrowHead_Auto}" Tag="Auto"/>
                                 <ComboBoxItem Content="{local:Loc ArrowHead_None}" Tag="None"/>
                                 <ComboBoxItem Content="{local:Loc ArrowHead_End}" Tag="End"/>
@@ -510,35 +379,47 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="ShadowGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="ShadowGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox x:Name="ShadowToggle" Style="{StaticResource EditorCheck}" Content="{local:Loc Editor_Shadow}" Foreground="{DynamicResource Text}" FontSize="11.5" VerticalAlignment="Center" Checked="Shadow_Changed" Unchecked="Shadow_Changed"/>
+                            <CheckBox x:Name="ShadowToggle" Style="{StaticResource OptionCheck}" Content="{local:Loc Editor_Shadow}" Foreground="{DynamicResource Text}" FontSize="12" VerticalAlignment="Center" Checked="Shadow_Changed" Unchecked="Shadow_Changed"/>
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="FontGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="FontGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ComboBox x:Name="FontFamilyBox" ToolTip="{local:Loc Editor_FontFamily}" AutomationProperties.Name="{local:Loc Editor_FontFamily}" Height="30" Width="160" Margin="0,0,6,0" SelectionChanged="FontFamilyBox_SelectionChanged"/>
+                            <controls:NumericStepper x:Name="FontSizeStepper" ToolTip="{local:Loc Editor_FontSize}" AutomationProperties.Name="{local:Loc Editor_FontSize}" Minimum="6" Maximum="144" Width="86" Height="30" Margin="0,0,6,0" Value="24" ValueChanged="FontSizeStepper_ValueChanged"/>
+                            <ToggleButton x:Name="BoldToggle" ToolTip="{local:Loc Editor_Bold}" AutomationProperties.Name="{local:Loc Editor_Bold}" Style="{StaticResource MiniToggle}" FontWeight="Bold" Content="B" Checked="FontStyleToggle_Changed" Unchecked="FontStyleToggle_Changed"/>
+                            <ToggleButton x:Name="ItalicToggle" ToolTip="{local:Loc Editor_Italic}" AutomationProperties.Name="{local:Loc Editor_Italic}" Style="{StaticResource MiniToggle}" FontStyle="Italic" FontFamily="Georgia" Content="I" Checked="FontStyleToggle_Changed" Unchecked="FontStyleToggle_Changed"/>
+                            <RadioButton x:Name="HAlignNear" Style="{StaticResource MiniChip}" GroupName="HAlign" Tag="Near" Width="29" AutomationProperties.Name="{local:Loc Align_Left}" ToolTip="{local:Loc Align_Left}" Checked="TextAlign_Changed">
+                                <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" StrokeLineJoin="Round" Data="M2 3H14 M2 6.5H10 M2 10H14 M2 13.5H10"/>
+                            </RadioButton>
+                            <RadioButton x:Name="HAlignCenter" Style="{StaticResource MiniChip}" GroupName="HAlign" Tag="Center" Width="29" AutomationProperties.Name="{local:Loc Align_Center}" ToolTip="{local:Loc Align_Center}" Checked="TextAlign_Changed">
+                                <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" StrokeLineJoin="Round" Data="M2 3H14 M4 6.5H12 M2 10H14 M4 13.5H12"/>
+                            </RadioButton>
+                            <RadioButton x:Name="HAlignFar" Style="{StaticResource MiniChip}" GroupName="HAlign" Tag="Far" Width="29" AutomationProperties.Name="{local:Loc Align_Right}" ToolTip="{local:Loc Align_Right}" Checked="TextAlign_Changed">
+                                <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" StrokeLineJoin="Round" Data="M2 3H14 M6 6.5H14 M2 10H14 M6 13.5H14"/>
+                            </RadioButton>
+                            <RadioButton x:Name="VAlignNear" Style="{StaticResource MiniChip}" GroupName="VAlign" Tag="Near" Margin="6,0,3,0" Width="29" AutomationProperties.Name="{local:Loc Align_Top}" ToolTip="{local:Loc Align_Top}" Checked="TextAlign_Changed">
+                                <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" StrokeLineJoin="Round" Data="M2 2H14 M8 5V14 M5 8L8 5L11 8"/>
+                            </RadioButton>
+                            <RadioButton x:Name="VAlignCenter" Style="{StaticResource MiniChip}" GroupName="VAlign" Tag="Center" Width="29" AutomationProperties.Name="{local:Loc Align_Middle}" ToolTip="{local:Loc Align_Middle}" Checked="TextAlign_Changed">
+                                <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" StrokeLineJoin="Round" Data="M2 8H14 M5 2L8 5L11 2 M5 14L8 11L11 14"/>
+                            </RadioButton>
+                            <RadioButton x:Name="VAlignFar" Style="{StaticResource MiniChip}" GroupName="VAlign" Tag="Far" Width="29" AutomationProperties.Name="{local:Loc Align_Bottom}" ToolTip="{local:Loc Align_Bottom}" Checked="TextAlign_Changed">
+                                <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" StrokeLineJoin="Round" Data="M2 14H14 M8 2V11 M5 8L8 11L11 8"/>
+                            </RadioButton>
+                        </WrapPanel>
+                    </Border>
+
+                    <Border x:Name="TextBgGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ComboBox x:Name="FontFamilyBox" Height="26" Width="138" Margin="0,0,6,0" SelectionChanged="FontFamilyBox_SelectionChanged"/>
-                            <controls:NumericStepper x:Name="FontSizeStepper" Minimum="6" Maximum="144" Width="76" Height="26" Margin="0,0,6,0" Value="24" ValueChanged="FontSizeStepper_ValueChanged"/>
-                            <ToggleButton x:Name="BoldToggle" Style="{StaticResource MiniToggle}" FontWeight="Bold" Content="B" Checked="FontStyleToggle_Changed" Unchecked="FontStyleToggle_Changed"/>
-                            <ToggleButton x:Name="ItalicToggle" Style="{StaticResource MiniToggle}" FontStyle="Italic" FontFamily="Georgia" Content="I" Checked="FontStyleToggle_Changed" Unchecked="FontStyleToggle_Changed"/>
-                            <RadioButton x:Name="HAlignNear" Style="{StaticResource MiniChip}" GroupName="HAlign" Tag="Near" Content="⇤" ToolTip="{local:Loc Align_Left}" Checked="TextAlign_Changed"/>
-                            <RadioButton x:Name="HAlignCenter" Style="{StaticResource MiniChip}" GroupName="HAlign" Tag="Center" Content="↔" ToolTip="{local:Loc Align_Center}" Checked="TextAlign_Changed"/>
-                            <RadioButton x:Name="HAlignFar" Style="{StaticResource MiniChip}" GroupName="HAlign" Tag="Far" Content="⇥" ToolTip="{local:Loc Align_Right}" Checked="TextAlign_Changed"/>
-                            <RadioButton x:Name="VAlignNear" Style="{StaticResource MiniChip}" GroupName="VAlign" Tag="Near" Margin="6,0,3,0" Content="⤒" ToolTip="{local:Loc Align_Top}" Checked="TextAlign_Changed"/>
-                            <RadioButton x:Name="VAlignCenter" Style="{StaticResource MiniChip}" GroupName="VAlign" Tag="Center" Content="⤍" ToolTip="{local:Loc Align_Middle}" Checked="TextAlign_Changed"/>
-                            <RadioButton x:Name="VAlignFar" Style="{StaticResource MiniChip}" GroupName="VAlign" Tag="Far" Content="⤓" ToolTip="{local:Loc Align_Bottom}" Checked="TextAlign_Changed"/>
+                            <CheckBox x:Name="TextBgToggle" Style="{StaticResource OptionCheck}" Content="{local:Loc Editor_TextBg}" Foreground="{DynamicResource Text}" FontSize="12" VerticalAlignment="Center" Checked="TextBgToggle_Changed" Unchecked="TextBgToggle_Changed"/>
+                            <Button x:Name="TextBgColorButton" ToolTip="{local:Loc Editor_TextBg}" AutomationProperties.Name="{local:Loc Editor_TextBg}" Style="{StaticResource ColorSwatchButton}" Margin="8,0,0,0" Click="TextBgColor_Click"/>
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="TextBgGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox x:Name="TextBgToggle" Style="{StaticResource EditorCheck}" Content="{local:Loc Editor_TextBg}" Foreground="{DynamicResource Text}" FontSize="11.5" VerticalAlignment="Center" Checked="TextBgToggle_Changed" Unchecked="TextBgToggle_Changed"/>
-                            <Button x:Name="TextBgColorButton" Style="{StaticResource ColorSwatchButton}" Margin="8,0,0,0" Click="TextBgColor_Click"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Border x:Name="BlurGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="BlurGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_BlurRadius}" Style="{StaticResource PropLabel}"/>
                             <Slider x:Name="BlurRadiusSlider" Minimum="2" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" Width="116" VerticalAlignment="Center" ValueChanged="BlurRadiusSlider_ValueChanged"/>
@@ -546,7 +427,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="PixelGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="PixelGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_PixelSize}" Style="{StaticResource PropLabel}"/>
                             <Slider x:Name="PixelSizeSlider" Minimum="2" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" Width="116" VerticalAlignment="Center" ValueChanged="PixelSizeSlider_ValueChanged"/>
@@ -554,10 +435,10 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="HighlightModeGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="HighlightModeGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_HighlightMode}" Style="{StaticResource PropLabel}"/>
-                            <ComboBox x:Name="HighlightModeBox" Height="26" Width="130" SelectionChanged="HighlightModeBox_SelectionChanged">
+                            <ComboBox x:Name="HighlightModeBox" ToolTip="{local:Loc Editor_HighlightMode}" AutomationProperties.Name="{local:Loc Editor_HighlightMode}" Height="30" Width="175" SelectionChanged="HighlightModeBox_SelectionChanged">
                                 <ComboBoxItem Content="{local:Loc HighlightMode_Area}" Tag="Area"/>
                                 <ComboBoxItem Content="{local:Loc HighlightMode_Text}" Tag="Text"/>
                                 <ComboBoxItem Content="{local:Loc HighlightMode_Grayscale}" Tag="Grayscale"/>
@@ -566,7 +447,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="MagnificationGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="MagnificationGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_Magnification}" Style="{StaticResource PropLabel}"/>
                             <Slider x:Name="MagnificationSlider" Minimum="1.25" Maximum="5" Value="2" TickFrequency="0.25" IsSnapToTickEnabled="True" Width="110" VerticalAlignment="Center" ValueChanged="MagnificationSlider_ValueChanged"/>
@@ -574,78 +455,80 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="StepStartGroup" Style="{StaticResource PropPill}" Visibility="Collapsed">
+                    <Border x:Name="StepStartGroup" Style="{StaticResource PropertyGroup}" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{local:Loc Editor_StepStartLabel}" Style="{StaticResource PropLabel}"/>
-                            <controls:NumericStepper x:Name="StepStartStepper" Minimum="1" Maximum="999" Width="88" Height="26" Value="1" ValueChanged="StepStartStepper_ValueChanged"/>
+                            <controls:NumericStepper x:Name="StepStartStepper" ToolTip="{local:Loc Editor_StepStartLabel}" AutomationProperties.Name="{local:Loc Editor_StepStartLabel}" Minimum="1" Maximum="999" Width="88" Height="30" Value="1" ValueChanged="StepStartStepper_ValueChanged"/>
                         </StackPanel>
                     </Border>
                 </WrapPanel>
             </Border>
-        </StackPanel>
-
-        <!-- Canvas -->
-        <Border Grid.Row="2" Margin="18,0,18,8" Background="{DynamicResource SurfaceDeep}" BorderBrush="{DynamicResource Line}"
-                BorderThickness="1" CornerRadius="4" ClipToBounds="True">
-            <Grid x:Name="CanvasHost" ClipToBounds="True" SizeChanged="CanvasHost_SizeChanged">
-                <Image x:Name="PreviewImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
-                <Canvas x:Name="SelectionCanvas" Background="Transparent" IsHitTestVisible="False"/>
-                <Canvas x:Name="Overlay" Background="Transparent" ClipToBounds="True"
-                        MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
-                        MouseMove="Overlay_MouseMove"
-                        MouseLeftButtonUp="Overlay_MouseLeftButtonUp"
-                        MouseRightButtonDown="Overlay_MouseRightButtonDown"/>
-                <TextBox x:Name="InlineTextBox" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
-                         AcceptsReturn="True" TextWrapping="Wrap" Padding="4,2" BorderThickness="1"
-                         Background="{DynamicResource OverlayScrimEditor}" BorderBrush="{DynamicResource Accent}" Foreground="White"
-                         FontFamily="Segoe UI" FontSize="20"
-                         PreviewKeyDown="InlineTextBox_PreviewKeyDown" LostFocus="InlineTextBox_LostFocus"/>
-                <Border x:Name="HintBadge" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12"
-                        Background="{DynamicResource OverlayScrimStrong}" BorderBrush="{DynamicResource OverlayFillAccentSoft}" BorderThickness="1" CornerRadius="3"
-                        Padding="10,4" IsHitTestVisible="False">
-                    <TextBlock x:Name="HintText" Foreground="{DynamicResource Muted}" FontSize="11"/>
-                </Border>
+            <Grid Grid.Row="1" Grid.Column="1" Background="{DynamicResource Bg}" ClipToBounds="True">
+                <Rectangle Fill="{StaticResource CanvasDots}" Opacity="0.35" IsHitTestVisible="False"/>
+                <Grid x:Name="CanvasHost" Margin="12" ClipToBounds="True" SizeChanged="CanvasHost_SizeChanged">
+                    <Image x:Name="PreviewImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                    <Canvas x:Name="SelectionCanvas" Background="Transparent" IsHitTestVisible="False"/>
+                    <Canvas x:Name="Overlay" Background="Transparent" ClipToBounds="True"
+                            MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
+                            MouseMove="Overlay_MouseMove"
+                            MouseLeftButtonUp="Overlay_MouseLeftButtonUp"
+                            MouseRightButtonDown="Overlay_MouseRightButtonDown"/>
+                    <TextBox x:Name="InlineTextBox" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                             AcceptsReturn="True" TextWrapping="Wrap" Padding="4,2" BorderThickness="1"
+                             Background="{DynamicResource OverlayScrimEditor}" BorderBrush="{DynamicResource Accent}" Foreground="{DynamicResource Text}"
+                             FontFamily="Segoe UI" FontSize="20"
+                             PreviewKeyDown="InlineTextBox_PreviewKeyDown" LostFocus="InlineTextBox_LostFocus"/>
+                </Grid>
             </Grid>
-        </Border>
-
-        <!-- Action & zoom bar (moved out of title bar so caption stays clean) -->
-        <Border Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-            <Grid Margin="16,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource GhostAction}" Content="−" Padding="9,1" FontSize="12" Margin="0,0,4,0" Click="ZoomOut_Click"/>
-                    <Button Style="{StaticResource GhostAction}" Padding="10,1" FontSize="12" Margin="0,0,4,0" Click="ZoomMenu_Click" ToolTip="{local:Loc Editor_ZoomToolTip}">
-                        <TextBlock x:Name="ZoomLevelText" Text="100%" Width="46" TextAlignment="Center"/>
-                    </Button>
-                    <Button Style="{StaticResource GhostAction}" Content="+" Padding="9,1" FontSize="12" Margin="0,0,8,0" Click="ZoomIn_Click"/>
-                    <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_BestFit}" Padding="10,1" FontSize="11.5" Margin="0,0,12,0" Click="BestFit_Click"/>
-                    <Border Width="1" Height="20" Background="{DynamicResource Line}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="StatusSizeText" Text="" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,0,12,0" VerticalAlignment="Center" TextWrapping="NoWrap"/>
-                    <TextBlock x:Name="EditorStatusText" Text="" Foreground="{DynamicResource Text}" FontSize="11.5"
-                               MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+            <Border Grid.Column="1" Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,4,10,4">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="StatusSizeText" Foreground="{DynamicResource Muted}" FontSize="12" Margin="8,0,12,0" VerticalAlignment="Center"/>
+                        <Border Width="1" Height="18" Background="{DynamicResource Line}" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource QuietButton}" Content="−" Width="30" Padding="0" FontSize="17" Click="ZoomOut_Click"
+                                ToolTip="{local:Loc Editor_ZoomOut}" AutomationProperties.Name="{local:Loc Editor_ZoomOut}"/>
+                        <Button Style="{StaticResource QuietButton}" Padding="4,0" Click="ZoomMenu_Click" ToolTip="{local:Loc Editor_ZoomToolTip}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ZoomLevelText" Text="100%" MinWidth="40" TextAlignment="Center"/>
+                                <Path Style="{StaticResource ChevronDown}" Margin="3,0,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource QuietButton}" Content="+" Width="30" Padding="0" FontSize="17" Click="ZoomIn_Click"
+                                ToolTip="{local:Loc Editor_ZoomIn}" AutomationProperties.Name="{local:Loc Editor_ZoomIn}"/>
+                        <Button Style="{StaticResource QuietButton}" Content="{local:Loc Editor_BestFit}" Click="BestFit_Click" Margin="4,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock x:Name="HintText" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
+            </Border>
+            <Border Grid.Column="1" Grid.Row="3" Padding="10,10,16,10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+                <StackPanel>
+                    <TextBlock x:Name="EditorStatusText" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Margin" Value="6,0,6,8"/>
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CancelButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_Cancel}" Click="Cancel_Click" Padding="14,8" Margin="4,0,8,0"/>
+                            <Button x:Name="ApplyButton" Style="{StaticResource PrimaryAction}" Content="{local:Loc Editor_Apply}" Click="Apply_Click" Padding="22,9"/>
+                        </StackPanel>
+                        <WrapPanel VerticalAlignment="Center">
+                            <Button Style="{StaticResource QuietButton}" Content="{local:Loc Editor_SaveProject}" Click="SaveProject_Click"
+                                    ToolTip="{local:Loc Editor_SaveProjectToolTip}"/>
+                            <Button x:Name="SaveLibraryButton" Style="{StaticResource QuietButton}" Content="{local:Loc Editor_Save}" Click="Save_Click"
+                                    Tag="{StaticResource IconSave}" ContentTemplate="{StaticResource IconLabel}" ToolTip="{local:Loc Editor_SaveToolTip}"/>
+                            <Button Style="{StaticResource QuietButton}" Content="{local:Loc Editor_ShortExport}" ContentTemplate="{StaticResource MenuLabel}" Click="Destinations_Click"/>
+                        </WrapPanel>
+                    </DockPanel>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="InsertImageButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_InsertImage}" Click="InsertImage_Click"
-                            Padding="10,5" FontSize="12" Margin="0,0,5,0" ToolTip="{local:Loc Editor_InsertImageTitle}"/>
-                    <Button x:Name="ImageMenuButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_ImageMenu}" Click="ImageMenu_Click"
-                            Padding="10,5" FontSize="12" Margin="0,0,0,0" ToolTip="{local:Loc Editor_ImageMenu}"/>
-                    <Border Width="1" Height="20" Background="{DynamicResource Line}" Margin="8,0,8,0" VerticalAlignment="Center"/>
-                    <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_SaveProject}" Click="SaveProject_Click"
-                            Padding="10,5" FontSize="12" Margin="0,0,5,0" ToolTip="{local:Loc Editor_SaveProjectToolTip}"/>
-                    <Button x:Name="SaveLibraryButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_Save}" Click="Save_Click"
-                            Padding="10,5" FontSize="12" Margin="0,0,5,0" ToolTip="{local:Loc Editor_SaveToolTip}"/>
-                    <Button Style="{StaticResource GhostAction}" Content="{local:Loc Editor_ExportMenu}" Click="Destinations_Click"
-                            Padding="11,5" FontSize="12" Margin="0,0,10,0"/>
-                    <Button x:Name="CancelButton" Style="{StaticResource GhostAction}" Content="{local:Loc Editor_Cancel}" Click="Cancel_Click"
-                            Padding="12,5" FontSize="12" Margin="0,0,6,0"/>
-                    <Button x:Name="ApplyButton" Style="{StaticResource PrimaryAction}" Content="{local:Loc Editor_Apply}" Click="Apply_Click"
-                            Padding="16,5" FontSize="12.5"/>
-                </StackPanel>
-            </Grid>
-        </Border>
-
+            </Border>
+        </Grid>
     </Grid>
 </Window>
