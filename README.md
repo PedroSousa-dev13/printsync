@@ -17,6 +17,34 @@
 
 Built from scratch in C# / WPF on .NET 10. No code, assets or translations are copied from Greenshot; the project is an independent clean-room implementation licensed under MIT OR Apache-2.0.
 
+## Screenshots
+
+Screenshots show the app in European Portuguese with a synthetic demo library and settings — all captures, library entries and paths shown are fictitious and no real user data is displayed.
+
+**Main window** — recent-captures library, selected preview, capture modes, delay menu and preview actions (Copy text, Print, Edit, Save, Copy image):
+
+![PrintSync main window with recent library and capture preview](docs/screenshots/main-window.png)
+
+**Editor** — annotation, crop and privacy/redaction tools, Insert/Image menus and Save to Library / Export actions:
+
+![PrintSync editor with annotation and privacy tools](docs/screenshots/editor.png)
+
+**Quick preferences** — global hotkey switch, post-capture action, export format, delay, output folder and capture toggles:
+
+![PrintSync quick preferences dialog](docs/screenshots/quick-preferences.png)
+
+**Settings — General** — searchable navigation rail, language and theme selection, startup/tray restrictions and performance/profile controls:
+
+![PrintSync Settings General section](docs/screenshots/settings-general.png)
+
+**Settings — Capture** — delay presets, Print Screen takeover, monitor selection, cursor and region-confirmation options:
+
+![PrintSync Settings Capture section](docs/screenshots/settings-capture.png)
+
+**Settings — Library & privacy** — local library size and disk usage, OCR indexing toggles and protected application list:
+
+![PrintSync Settings Library and privacy section](docs/screenshots/settings-library-privacy.png)
+
 ## Downloads & installation
 
 - **Installer (`PrintSync-1.17.0-Setup.exe`)** or **Portable ZIP (`PrintSync-1.17.0-win-x64.zip`)** — self-contained single-file builds for `win-x64` (no .NET runtime required; offline OCR models included). Available on [GitHub Releases](https://github.com/PedroSousa-dev13/printsync/releases) and [GitLab Releases](https://gitlab.com/pedrosousa-dev13/freelance/printsync/-/releases).
